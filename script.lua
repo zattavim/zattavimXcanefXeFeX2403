@@ -144,7 +144,7 @@ local BoatMemory = {
 }
 
 -- ==========================================
--- ARAYÜZ (GUI) OLUŞTURMA (V3 - TAM GÜNCEL)
+-- ARAYÜZ (GUI) OLUŞTURMA (V4 - TAM GÜNCEL)
 -- ==========================================
 local UI = {}
 
@@ -171,7 +171,8 @@ do
             gui.Parent = coreGuiService
         end)
         if not okCore then
-            gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+            local lp = LocalPlayer or game:GetService("Players").LocalPlayer
+            gui.Parent = lp:WaitForChild("PlayerGui")
         end
     end
 
@@ -345,6 +346,7 @@ do
     StatusLabel.Font = Enum.Font.GothamMedium
     StatusLabel.TextSize = 11
     StatusLabel.TextXAlignment = Enum.TextXAlignment.Left
+    StatusLabel.TextTruncate = Enum.TextTruncate.AtEnd
     StatusLabel.Parent = StatusBox
     UI.StatusLabel = StatusLabel
 
@@ -357,6 +359,7 @@ do
     ZoneLabel.Font = Enum.Font.Gotham
     ZoneLabel.TextSize = 11
     ZoneLabel.TextXAlignment = Enum.TextXAlignment.Left
+    ZoneLabel.TextTruncate = Enum.TextTruncate.AtEnd
     ZoneLabel.Parent = StatusBox
     UI.ZoneLabel = ZoneLabel
 
@@ -381,6 +384,7 @@ do
         btn.TextColor3 = props.TextColor or Color3.fromRGB(255, 255, 255)
         btn.Font = props.Font or Enum.Font.GothamBold
         btn.TextSize = props.TextSize or 11
+        btn.AutoButtonColor = true
         btn.Parent = MainFrame
         Instance.new("UICorner", btn).CornerRadius = UDim.new(0, props.Radius or 6)
         return btn
@@ -513,10 +517,11 @@ local function updateUICounter(count)
 end
 
 -- ==========================================
--- COOLDOWN TAZELE MOTORU (YAKLAŞMA TABANLI ASANSÖR AKIŞI)
+-- COOLDOWN TAZELE MOTORU (V4 - BAĞIMSIZ & ANLIK DURDURULABİLİR)
 -- ==========================================
 State.CooldownRefreshing = false
 State.CooldownToken = State.CooldownToken or 0
+State.CooldownThread = nil
 State.CooldownMemory = State.CooldownMemory or {
     DormsDoorCF = nil,
     DormsEntryDir = nil,
@@ -526,10 +531,16 @@ State.CooldownEngine = State.CooldownEngine or {}
 
 do
     local PlayersService = game:GetService("Players")
+    local TweenServiceLocal = game:GetService("TweenService")
+    local WorkspaceLocal = Workspace or game:GetService("Workspace")
+
+    local activeCooldownTween = nil
+    local activeTempConns = {}
+    local lastBtnClickAt = 0
 
     local CD_CONFIG = {
-        DoorOpenKeywords = { "open door" },
-        DoorRejectKeywords = { "close door" },
+        DoorOpenKeywords = { "open door", "open" },
+        DoorRejectKeywords = { "close door", "close" },
         LobbyKeywords = { "lobby" },
         FacilityKeywords = { "facility" },
         DoorProbeKeywords = { "door", "button", "panel", "elevator", "lift", "switch", "keypad", "dorms", "station" },
@@ -539,7 +550,7 @@ do
 
         PromptDetectRadius = 18,
         LocalProbeRadius = 26,
-        ApproachOffset = Vector3.new(0, 0.5, 0),
+        ApproachOffset = Vector3.new(0, 1.0, 0),
         PromptAppearTimeout = 2.6,
         ProbeWaitPerPoint = 0.65,
         DoorOpenWait = 1.35,
@@ -549,39 +560,65 @@ do
         ForwardWalkDistance = 11,
         LobbyWaitSeconds = 1.0,
         ReturnWaitSeconds = 1.0,
+        DefaultMoveSpeed = 48,
     }
 
+    local function clearTempConns()
+        for i = #activeTempConns, 1, -1 do
+            pcall(function() activeTempConns[i]:Disconnect() end)
+            activeTempConns[i] = nil
+        end
+    end
+
+    local function trackTempConn(conn)
+        if conn then
+            table.insert(activeTempConns, conn)
+        end
+        return conn
+    end
+
     local function getCharPartsSafe()
-        local first, rootPart, third = getCharacterParts()
-        local character = LocalPlayer and LocalPlayer.Character
+        local lp = LocalPlayer or PlayersService.LocalPlayer
+        local character = lp and lp.Character
+        local rootPart = nil
         local humanoid = nil
 
-        if typeof(third) == "Instance" and third:IsA("Humanoid") then
-            humanoid = third
-        elseif typeof(first) == "Instance" then
-            if first:IsA("Humanoid") then
-                humanoid = first
-            elseif first:IsA("Model") then
-                character = first
-                humanoid = first:FindFirstChildOfClass("Humanoid")
+        if typeof(getCharacterParts) == "function" then
+            local ok, a, b, c = pcall(getCharacterParts)
+            if ok then
+                if typeof(b) == "Instance" and b:IsA("BasePart") then
+                    rootPart = b
+                end
+                if typeof(c) == "Instance" and c:IsA("Humanoid") then
+                    humanoid = c
+                elseif typeof(a) == "Instance" then
+                    if a:IsA("Humanoid") then
+                        humanoid = a
+                    elseif a:IsA("Model") then
+                        character = a
+                    end
+                end
             end
         end
 
-        if not humanoid and character then
-            humanoid = character:FindFirstChildOfClass("Humanoid")
+        if character then
+            if not rootPart then
+                rootPart = character:FindFirstChild("HumanoidRootPart")
+                    or character.PrimaryPart
+                    or character:FindFirstChildWhichIsA("BasePart")
+            end
+            if not humanoid then
+                humanoid = character:FindFirstChildOfClass("Humanoid")
+            end
         end
 
         return character, rootPart, humanoid
     end
 
     local function safeIsPlayerDescendant(inst)
-        if typeof(isPlayerCharacterDescendant) == "function" then
-            local ok, res = pcall(isPlayerCharacterDescendant, inst)
-            if ok then return res end
-        end
         if not inst then return false end
         local cur = inst
-        while cur and cur ~= Workspace do
+        while cur and cur ~= WorkspaceLocal do
             if cur:IsA("Model") and PlayersService:GetPlayerFromCharacter(cur) then
                 return true
             end
@@ -590,33 +627,37 @@ do
         return false
     end
 
-    local function safeGetTargetCFrame(inst)
-        if typeof(getTargetCFrame) == "function" then
-            local ok, cf = pcall(getTargetCFrame, inst)
-            if ok and cf then return cf end
-        end
-        if not inst then return nil end
+    local function safeGetTargetCFrame(inst, allowDeepSearch)
+        if not inst or not inst.Parent then return nil end
         if inst:IsA("BasePart") then
             return inst.CFrame
         elseif inst:IsA("Attachment") then
             return inst.WorldCFrame
-        elseif inst:IsA("Model") then
-            local ok, pivot = pcall(function() return inst:GetPivot() end)
-            if ok and pivot then return pivot end
-            local part = inst.PrimaryPart or inst:FindFirstChildWhichIsA("BasePart", true)
-            return part and part.CFrame or nil
         elseif inst:IsA("ProximityPrompt") or inst:IsA("ClickDetector") then
-            return safeGetTargetCFrame(inst.Parent)
-        else
+            return safeGetTargetCFrame(inst.Parent, false)
+        elseif inst:IsA("Model") then
+            if inst.PrimaryPart then
+                return inst.PrimaryPart.CFrame
+            end
+            local ok, pivot = pcall(function() return inst:GetPivot() end)
+            if ok and pivot and pivot.Position.Magnitude > 0.01 then
+                return pivot
+            end
+            if allowDeepSearch then
+                local part = inst:FindFirstChildWhichIsA("BasePart", true)
+                return part and part.CFrame or nil
+            end
+        elseif allowDeepSearch then
             local part = inst:FindFirstChildWhichIsA("BasePart", true)
             return part and part.CFrame or nil
         end
+        return nil
     end
 
     local function setCooldownButtonUI(running)
         if not UI.CooldownBtn or not UI.CooldownBtn.Parent then return end
         if running then
-            UI.CooldownBtn.Text = "Cooldown Durdur..."
+            UI.CooldownBtn.Text = "Cooldown Durdur"
             UI.CooldownBtn.BackgroundColor3 = Color3.fromRGB(205, 55, 75)
         else
             UI.CooldownBtn.Text = "Cooldown Tazele"
@@ -625,7 +666,7 @@ do
     end
 
     local function isTokenAlive(token)
-        return State.CooldownRefreshing and State.CooldownToken == token
+        return State.CooldownRefreshing == true and State.CooldownToken == token
     end
 
     local function waitInterruptible(seconds, token)
@@ -636,6 +677,99 @@ do
             end
             task.wait(0.05)
         end
+        return isTokenAlive(token)
+    end
+
+    local function setNoclipForCooldown(enabled)
+        if not CONFIG.NoclipOnMove then return end
+        local character = getCharPartsSafe()
+        if not character then return end
+        for _, part in ipairs(character:GetDescendants()) do
+            if part:IsA("BasePart") then
+                pcall(function()
+                    part.CanCollide = not enabled
+                end)
+            end
+        end
+    end
+
+    -- Cooldown motorunun kendi bağımsız ve anında iptal edilebilir hareket fonksiyonu
+    local function cdMoveTo(targetCF, offsetVec, token)
+        if not targetCF or not isTokenAlive(token) then return false end
+        local _, rootPart, humanoid = getCharPartsSafe()
+        if not rootPart or not rootPart.Parent then return false end
+
+        local goalPos = targetCF.Position + (offsetVec or CD_CONFIG.ApproachOffset)
+        local goalCF = CFrame.new(goalPos)
+        local dist = (rootPart.Position - goalPos).Magnitude
+
+        if humanoid and humanoid.Sit then
+            pcall(function() humanoid.Sit = false end)
+        end
+
+        State.IsMovingOrInteracting = true
+        setNoclipForCooldown(true)
+
+        if CONFIG.MovementMode == "Teleport" or dist <= 2.5 then
+            pcall(function()
+                rootPart.CFrame = goalCF
+                rootPart.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+            end)
+            State.IsMovingOrInteracting = false
+            return isTokenAlive(token)
+        end
+
+        local speed = tonumber(CONFIG.TweenSpeed) or tonumber(CONFIG.MoveSpeed) or CD_CONFIG.DefaultMoveSpeed
+        if speed < 10 then speed = CD_CONFIG.DefaultMoveSpeed end
+        local duration = math.clamp(dist / speed, 0.12, 8.0)
+
+        if activeCooldownTween then
+            pcall(function() activeCooldownTween:Cancel() end)
+            activeCooldownTween = nil
+        end
+
+        local tweenDone = false
+        local tween = TweenServiceLocal:Create(
+            rootPart,
+            TweenInfo.new(duration, Enum.EasingStyle.Linear),
+            { CFrame = goalCF }
+        )
+        activeCooldownTween = tween
+        State.ActiveTween = tween
+
+        local doneConn = trackTempConn(tween.Completed:Connect(function()
+            tweenDone = true
+        end))
+
+        tween:Play()
+
+        local deadline = os.clock() + duration + 0.6
+        while not tweenDone and os.clock() < deadline do
+            if not isTokenAlive(token) or not rootPart.Parent then
+                pcall(function() tween:Cancel() end)
+                break
+            end
+            if CONFIG.NoclipOnMove then
+                setNoclipForCooldown(true)
+            end
+            task.wait(0.05)
+        end
+
+        pcall(function() doneConn:Disconnect() end)
+        if activeCooldownTween == tween then
+            activeCooldownTween = nil
+        end
+        if State.ActiveTween == tween then
+            State.ActiveTween = nil
+        end
+
+        if isTokenAlive(token) and rootPart.Parent then
+            pcall(function()
+                rootPart.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
+            end)
+        end
+
+        State.IsMovingOrInteracting = false
         return isTokenAlive(token)
     end
 
@@ -686,18 +820,18 @@ do
         if parent:IsA("Attachment") and parent.Parent then
             parent = parent.Parent
         end
-        local cf = safeGetTargetCFrame(inst) or safeGetTargetCFrame(parent)
+        local cf = safeGetTargetCFrame(inst, false) or safeGetTargetCFrame(parent, true)
         return parent, cf
     end
 
     local function getNearbyPartsSafe(centerPos, radius)
-        local character = LocalPlayer and LocalPlayer.Character
+        local character = getCharPartsSafe()
         local overlapParams = OverlapParams.new()
         overlapParams.FilterType = Enum.RaycastFilterType.Exclude
         overlapParams.FilterDescendantsInstances = character and { character } or {}
 
         local ok, parts = pcall(function()
-            return Workspace:GetPartBoundsInRadius(centerPos, radius, overlapParams)
+            return WorkspaceLocal:GetPartBoundsInRadius(centerPos, radius, overlapParams)
         end)
         if ok and parts then
             return parts
@@ -754,7 +888,7 @@ do
                 end
 
                 local model = part:FindFirstAncestorOfClass("Model")
-                if model and model ~= Workspace and not inspectedModels[model] then
+                if model and model ~= WorkspaceLocal and not inspectedModels[model] then
                     inspectedModels[model] = true
                     local ok, extSize = pcall(function() return model:GetExtentsSize() end)
                     if ok and extSize and extSize.Magnitude <= 35 then
@@ -781,7 +915,7 @@ do
 
     local function waitForPromptToAppear(includeKeywords, excludeKeywords, timeoutSec, token)
         local _, rootPart = getCharPartsSafe()
-        if not rootPart then return nil end
+        if not rootPart or not isTokenAlive(token) then return nil end
 
         local instantHit = findActivePromptNear(
             rootPart.Position,
@@ -792,11 +926,11 @@ do
         if instantHit then return instantHit end
 
         local newlyAdded = nil
-        local conn = Workspace.DescendantAdded:Connect(function(desc)
-            if newlyAdded then return end
+        local conn = trackTempConn(WorkspaceLocal.DescendantAdded:Connect(function(desc)
+            if newlyAdded or not isTokenAlive(token) then return end
             if not (desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector")) then return end
             task.defer(function()
-                if newlyAdded or not desc.Parent or not isInteractableEnabled(desc) then return end
+                if newlyAdded or not isTokenAlive(token) or not desc.Parent or not isInteractableEnabled(desc) then return end
                 local _, rp = getCharPartsSafe()
                 if not rp then return end
                 local lowerTxt = getPromptTextLower(desc)
@@ -813,7 +947,7 @@ do
                     }
                 end
             end)
-        end)
+        end))
 
         local deadline = os.clock() + timeoutSec
         local found = nil
@@ -892,7 +1026,8 @@ do
         return points
     end
 
-    local function findDormsElevatorAnchor()
+    -- Donma yapmadan, parça parça bekleyerek ve iptale duyarlı asansör taraması
+    local function findDormsElevatorAnchor(token)
         if State.CooldownMemory.DormsDoorCF then
             return State.CooldownMemory.DormsDoorCF
         end
@@ -902,23 +1037,32 @@ do
 
         local dormsPositions = {}
         local elevatorCandidates = {}
+        local descendants = WorkspaceLocal:GetDescendants()
 
-        for _, obj in ipairs(Workspace:GetDescendants()) do
-            if obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Folder") then
+        for i = 1, #descendants do
+            if i % 400 == 0 then
+                if not isTokenAlive(token) then return nil end
+                task.wait()
+            end
+
+            local obj = descendants[i]
+            if obj and obj.Parent and (obj:IsA("Model") or obj:IsA("BasePart")) then
                 local lowerName = string.lower(obj.Name)
-                if textHasAny(lowerName, CD_CONFIG.MapDormsKeywords) then
-                    local cf = safeGetTargetCFrame(obj)
-                    if cf then
-                        table.insert(dormsPositions, cf.Position)
-                    end
-                elseif textHasAny(lowerName, CD_CONFIG.MapElevatorKeywords) then
-                    local cf = safeGetTargetCFrame(obj)
+                if textHasAny(lowerName, CD_CONFIG.MapElevatorKeywords) then
+                    local cf = safeGetTargetCFrame(obj, false)
                     if cf then
                         table.insert(elevatorCandidates, cf)
+                    end
+                elseif textHasAny(lowerName, CD_CONFIG.MapDormsKeywords) then
+                    local cf = safeGetTargetCFrame(obj, false)
+                    if cf then
+                        table.insert(dormsPositions, cf.Position)
                     end
                 end
             end
         end
+
+        if not isTokenAlive(token) then return nil end
 
         if #elevatorCandidates > 0 then
             local bestCF = nil
@@ -968,25 +1112,24 @@ do
         if found then return found end
 
         if preferredCF then
-            updateUIStatus(stepText .. " (nesneye yaklaşılıyor...)")
-            moveToCFrame(preferredCF, CD_CONFIG.ApproachOffset)
-            State.IsMovingOrInteracting = false
+            updateUIStatus(stepText .. " (yaklaşılıyor...)")
+            if not cdMoveTo(preferredCF, CD_CONFIG.ApproachOffset, token) then return nil end
             found = waitForPromptToAppear(includeKeywords, excludeKeywords, CD_CONFIG.PromptAppearTimeout, token)
             if found then return found end
         end
 
         local _, rootPart = getCharPartsSafe()
-        if not rootPart then return nil end
+        if not rootPart or not isTokenAlive(token) then return nil end
 
         local searchCenter = preferredCF and preferredCF.Position or rootPart.Position
         local probes = collectProbePoints(searchCenter, CD_CONFIG.LocalProbeRadius, probeKeywords)
+        local maxProbes = math.min(#probes, 6)
 
-        for i = 1, math.min(#probes, 8) do
+        for i = 1, maxProbes do
             if not isTokenAlive(token) then return nil end
             local probe = probes[i]
-            updateUIStatus(string.format("%s (yakın nokta %d/%d)", stepText, i, math.min(#probes, 8)))
-            moveToCFrame(CFrame.new(probe.Pos), CD_CONFIG.ApproachOffset)
-            State.IsMovingOrInteracting = false
+            updateUIStatus(string.format("%s (nokta %d/%d)", stepText, i, maxProbes))
+            if not cdMoveTo(CFrame.new(probe.Pos), CD_CONFIG.ApproachOffset, token) then return nil end
 
             found = waitForPromptToAppear(includeKeywords, excludeKeywords, CD_CONFIG.ProbeWaitPerPoint, token)
             if found then
@@ -1006,10 +1149,9 @@ do
         if not rootPart then return false end
 
         local interact = entry.Interact
-        local cf = safeGetTargetCFrame(interact) or entry.CFrame
-        if cf and (rootPart.Position - cf.Position).Magnitude > 4.8 then
-            moveToCFrame(cf, CD_CONFIG.ApproachOffset)
-            State.IsMovingOrInteracting = false
+        local cf = safeGetTargetCFrame(interact, false) or entry.CFrame
+        if cf and (rootPart.Position - cf.Position).Magnitude > 5.0 then
+            if not cdMoveTo(cf, CD_CONFIG.ApproachOffset, token) then return false end
             if not waitInterruptible(0.15, token) then return false end
         end
 
@@ -1023,31 +1165,30 @@ do
             end)
 
             local triggered = false
-            local conns = {}
+            local localConns = {}
             pcall(function()
-                table.insert(conns, interact.Triggered:Connect(function(plr)
-                    if not LocalPlayer or plr == LocalPlayer then
+                local lp = LocalPlayer or PlayersService.LocalPlayer
+                table.insert(localConns, trackTempConn(interact.Triggered:Connect(function(plr)
+                    if not lp or plr == lp then
                         triggered = true
                     end
-                end))
-                table.insert(conns, interact:GetPropertyChangedSignal("Enabled"):Connect(function()
+                end)))
+                table.insert(localConns, trackTempConn(interact:GetPropertyChangedSignal("Enabled"):Connect(function()
                     if not interact.Enabled then
                         triggered = true
                     end
-                end))
-                table.insert(conns, interact.AncestryChanged:Connect(function(_, newParent)
+                end)))
+                table.insert(localConns, trackTempConn(interact.AncestryChanged:Connect(function(_, newParent)
                     if not newParent then
                         triggered = true
                     end
-                end))
+                end)))
             end)
 
             local holdDur = interact.HoldDuration or 0
 
             if typeof(fireproximityprompt) == "function" then
-                pcall(function()
-                    fireproximityprompt(interact)
-                end)
+                pcall(fireproximityprompt, interact)
                 waitInterruptible(0.25, token)
             end
 
@@ -1062,7 +1203,7 @@ do
                 waitInterruptible(0.2, token)
             end
 
-            for _, c in ipairs(conns) do
+            for _, c in ipairs(localConns) do
                 pcall(function() c:Disconnect() end)
             end
 
@@ -1075,11 +1216,9 @@ do
 
             return true
         elseif interact:IsA("ClickDetector") then
-            pcall(function()
-                if typeof(fireclickdetector) == "function" then
-                    fireclickdetector(interact)
-                end
-            end)
+            if typeof(fireclickdetector) == "function" then
+                pcall(fireclickdetector, interact)
+            end
             waitInterruptible(0.25, token)
             return true
         end
@@ -1088,7 +1227,7 @@ do
     end
 
     local function findOpenDoorwayDirection(originPos, preferredDir)
-        local character = LocalPlayer and LocalPlayer.Character
+        local character = getCharPartsSafe()
         local rayParams = RaycastParams.new()
         rayParams.FilterType = Enum.RaycastFilterType.Exclude
         rayParams.FilterDescendantsInstances = character and { character } or {}
@@ -1107,7 +1246,7 @@ do
 
         if preferredDir then
             local pref = flatDir(preferredDir)
-            local prefHit = Workspace:Raycast(rayOrigin, pref * 24, rayParams)
+            local prefHit = WorkspaceLocal:Raycast(rayOrigin, pref * 24, rayParams)
             local prefClear = prefHit and prefHit.Distance or 24
             if prefClear >= 10 then
                 return pref
@@ -1118,7 +1257,7 @@ do
         local bestClear = -1
 
         for _, d in ipairs(dirs) do
-            local hit = Workspace:Raycast(rayOrigin, d * 24, rayParams)
+            local hit = WorkspaceLocal:Raycast(rayOrigin, d * 24, rayParams)
             local clearDist = hit and hit.Distance or 24
             if clearDist > bestClear then
                 bestClear = clearDist
@@ -1138,13 +1277,16 @@ do
         local goalPos = startPos + (dir * distance)
 
         State.IsMovingOrInteracting = false
-        restoreCharacterCollision()
+        pcall(restoreCharacterCollision)
 
         if humanoid and humanoid.Health > 0 then
             humanoid:MoveTo(goalPos)
             local deadline = os.clock() + 2.4
             while os.clock() < deadline do
-                if not isTokenAlive(token) then break end
+                if not isTokenAlive(token) then
+                    pcall(function() humanoid:MoveTo(rootPart.Position) end)
+                    return nil
+                end
                 if not rootPart.Parent or humanoid.Health <= 0 then break end
                 local flatRem = Vector2.new(goalPos.X - rootPart.Position.X, goalPos.Z - rootPart.Position.Z).Magnitude
                 if flatRem <= 2.2 then
@@ -1157,8 +1299,7 @@ do
         if isTokenAlive(token) and rootPart.Parent then
             local moved = (rootPart.Position - startPos).Magnitude
             if moved < (distance * 0.45) then
-                moveToCFrame(CFrame.new(goalPos), Vector3.new(0, 0.5, 0))
-                State.IsMovingOrInteracting = false
+                cdMoveTo(CFrame.new(goalPos), Vector3.new(0, 0.8, 0), token)
             end
             return rootPart.Position
         end
@@ -1210,43 +1351,77 @@ do
 
         State.CooldownMemory.DormsDoorCF = rootPart.CFrame
         State.CooldownMemory.DormsEntryDir = flatDir(rootPart.CFrame.LookVector)
+        State.CooldownMemory.ElevatorPanelOffset = nil
         updateUIStatus("Dorms asansör kapı konumu kaydedildi!")
         return true
     end
 
     function State.CooldownEngine.Stop(reasonText)
+        -- Önce durum bayraklarını ve butonu sıfırla (asla takılı kalmaz)
         State.CooldownToken = (State.CooldownToken or 0) + 1
         State.CooldownRefreshing = false
         State.IsMovingOrInteracting = false
-        restoreCharacterCollision()
+        setCooldownButtonUI(false)
+
+        if reasonText then
+            updateUIStatus(reasonText)
+        end
+
+        -- Aktif tweenleri ve geçici eventleri kes
+        if activeCooldownTween then
+            pcall(function() activeCooldownTween:Cancel() end)
+            activeCooldownTween = nil
+        end
         if State.ActiveTween then
             pcall(function() State.ActiveTween:Cancel() end)
             State.ActiveTween = nil
         end
-        setCooldownButtonUI(false)
-        if reasonText then
-            updateUIStatus(reasonText)
+
+        clearTempConns()
+
+        -- Yürüyüşü anında durdur
+        local _, rootPart, humanoid = getCharPartsSafe()
+        if humanoid and rootPart and rootPart.Parent then
+            pcall(function() humanoid:MoveTo(rootPart.Position) end)
+        end
+
+        pcall(restoreCharacterCollision)
+
+        -- Arka plandaki iş parçacığını zorla sonlandır (kendi içinden çağrılmadıysa)
+        local threadToCancel = State.CooldownThread
+        State.CooldownThread = nil
+        if threadToCancel and threadToCancel ~= coroutine.running() then
+            pcall(task.cancel, threadToCancel)
         end
     end
 
     function State.CooldownEngine.Start()
+        -- Mobilde çift dokunma koruması
+        local now = os.clock()
+        if (now - lastBtnClickAt) < 0.25 then return end
+        lastBtnClickAt = now
+
         if State.CooldownRefreshing then
             State.CooldownEngine.Stop("Cooldown tazeleme durduruldu.")
             return
         end
 
+        -- Devriye döngüsüyle çakışmayı önle
         if genv.AutoDetective then
             genv.AutoDetective = false
-            UI.ToggleBtn.Text = "BÖLGE DEVRİYESİ VE TOPLAMAYI BAŞLAT"
-            UI.ToggleBtn.BackgroundColor3 = Color3.fromRGB(46, 170, 95)
+            if UI.ToggleBtn and UI.ToggleBtn.Parent then
+                UI.ToggleBtn.Text = "BÖLGE DEVRİYESİ VE TOPLAMAYI BAŞLAT"
+                UI.ToggleBtn.BackgroundColor3 = Color3.fromRGB(46, 170, 95)
+            end
         end
 
         State.CooldownToken = (State.CooldownToken or 0) + 1
         local myToken = State.CooldownToken
         State.CooldownRefreshing = true
         setCooldownButtonUI(true)
+        updateUIStatus("Cooldown [1/6]: Başlatılıyor...")
 
-        task.spawn(function()
+        State.CooldownThread = task.spawn(function()
             local ok, err = pcall(function()
                 local _, rootPart = getCharPartsSafe()
                 if not rootPart then
@@ -1255,11 +1430,13 @@ do
                 end
 
                 -- 1) DORMS KAPISINA YAKLAŞ -> OPEN DOOR
-                updateUIStatus("Cooldown [1/6]: Dorms kapısına yaklaşılıyor...")
-                local dormsAnchor = findDormsElevatorAnchor()
+                updateUIStatus("Cooldown [1/6]: Dorms asansörü aranıyor...")
+                local dormsAnchor = findDormsElevatorAnchor(myToken)
+                if not isTokenAlive(myToken) then return end
+
                 if dormsAnchor and (rootPart.Position - dormsAnchor.Position).Magnitude > 22 then
-                    moveToCFrame(dormsAnchor, CD_CONFIG.ApproachOffset)
-                    State.IsMovingOrInteracting = false
+                    updateUIStatus("Cooldown [1/6]: Dorms kapısına gidiliyor...")
+                    if not cdMoveTo(dormsAnchor, CD_CONFIG.ApproachOffset, myToken) then return end
                     if not waitInterruptible(0.2, myToken) then return end
                 end
 
@@ -1283,7 +1460,7 @@ do
                 else
                     local alreadyLobby = waitForPromptToAppear(CD_CONFIG.LobbyKeywords, nil, 0.5, myToken)
                     if not alreadyLobby then
-                        State.CooldownEngine.Stop("Open Door bulunamadı! Dorms kapısında 'Asansör Kaydet'e basın.")
+                        State.CooldownEngine.Stop("Open Door bulunamadı! Kapıda 'Asansör Kaydet'e basın.")
                         return
                     end
                     dormsDoorPos = rootPart.Position
@@ -1292,7 +1469,7 @@ do
                 -- 2) ASANSÖR İÇİNE GİR -> LOBBY ETKİLEŞİMİ
                 updateUIStatus("Cooldown [2/6]: Asansör içine giriliyor (Lobby)...")
                 local _, rp2 = getCharPartsSafe()
-                if not rp2 then return end
+                if not rp2 or not isTokenAlive(myToken) then return end
 
                 local entryDir = State.CooldownMemory.DormsEntryDir or flatDir(rp2.CFrame.LookVector)
                 local cabinGuessCF
@@ -1330,7 +1507,7 @@ do
 
                 -- 3) LOBBY TARAFINDA İLERİ GİT & 1 SANİYE BEKLE
                 local _, rpLobbyInside = getCharPartsSafe()
-                if not rpLobbyInside then return end
+                if not rpLobbyInside or not isTokenAlive(myToken) then return end
                 local lobbyCabinPos = rpLobbyInside.Position
                 local lobbyExitDir = findOpenDoorwayDirection(lobbyCabinPos, nil)
 
@@ -1349,7 +1526,7 @@ do
                 end
 
                 local lobbyReturnDoorPrompt = approachAndAcquirePrompt(
-                    "Cooldown [4/6]: Geri dönüş Open Door aranıyor",
+                    "Cooldown [4/6]: Dönüş Open Door aranıyor",
                     CD_CONFIG.DoorOpenKeywords,
                     CD_CONFIG.DoorRejectKeywords,
                     CFrame.new(returnDoorPos),
@@ -1390,7 +1567,7 @@ do
 
                 -- 6) ESKİ KONUMDA İLERİ GİT, BEKLE VE DÖNGÜYÜ DURDUR
                 local _, rpBackInside = getCharPartsSafe()
-                if not rpBackInside then return end
+                if not rpBackInside or not isTokenAlive(myToken) then return end
                 local backExitDir = findOpenDoorwayDirection(
                     rpBackInside.Position,
                     State.CooldownMemory.DormsEntryDir and (-State.CooldownMemory.DormsEntryDir) or nil
@@ -1408,7 +1585,7 @@ do
 
             if not ok then
                 warn("[CooldownTazele] Hata:", err)
-                State.CooldownEngine.Stop("Cooldown hatası oluştu, durduruldu.")
+                State.CooldownEngine.Stop("Cooldown hatası: " .. tostring(err))
             elseif isTokenAlive(myToken) then
                 State.CooldownEngine.Stop("Cooldown tazeleme durduruldu.")
             end
@@ -4599,7 +4776,7 @@ local function depositEvidenceAtBoat()
 end
 
 -- ==========================================
--- BUTON BAĞLANTILARI (V3 - TAM GÜNCEL)
+-- BUTON BAĞLANTILARI (V4 - TAM GÜNCEL)
 -- ==========================================
 table.insert(State.Connections, UI.MinBtn.MouseButton1Click:Connect(function()
     UI.MainFrame.Visible = false
@@ -4611,7 +4788,7 @@ table.insert(State.Connections, UI.CloseBtn.MouseButton1Click:Connect(function()
         State.CooldownEngine.Stop(nil)
     end
     State.IsMovingOrInteracting = false
-    restoreCharacterCollision()
+    pcall(restoreCharacterCollision)
     if State.ActiveTween then pcall(function() State.ActiveTween:Cancel() end) end
     ScreenGui:Destroy()
 end))
@@ -4648,7 +4825,7 @@ end))
 table.insert(State.Connections, UI.NoclipBtn.MouseButton1Click:Connect(function()
     CONFIG.NoclipOnMove = not CONFIG.NoclipOnMove
     if not CONFIG.NoclipOnMove then
-        restoreCharacterCollision()
+        pcall(restoreCharacterCollision)
     end
     UI.NoclipBtn.Text = CONFIG.NoclipOnMove and "Noclip: AÇIK" or "Noclip: KAPALI"
     UI.NoclipBtn.BackgroundColor3 = CONFIG.NoclipOnMove and Color3.fromRGB(46, 145, 95) or Color3.fromRGB(120, 55, 65)
@@ -4718,11 +4895,19 @@ table.insert(State.Connections, UI.RebuildZonesBtn.MouseButton1Click:Connect(fun
 end))
 
 table.insert(State.Connections, UI.CooldownBtn.MouseButton1Click:Connect(function()
-    State.CooldownEngine.Start()
+    local ok, err = pcall(function()
+        State.CooldownEngine.Start()
+    end)
+    if not ok then
+        warn("[CooldownBtn] Hata:", err)
+        State.CooldownEngine.Stop("Buton hatası: " .. tostring(err))
+    end
 end))
 
 table.insert(State.Connections, UI.SaveElevatorBtn.MouseButton1Click:Connect(function()
-    State.CooldownEngine.SaveCurrentElevatorPoint()
+    pcall(function()
+        State.CooldownEngine.SaveCurrentElevatorPoint()
+    end)
 end))
 
 table.insert(State.Connections, UI.ToggleBtn.MouseButton1Click:Connect(function()
@@ -4809,7 +4994,7 @@ table.insert(State.Connections, UI.ToggleBtn.MouseButton1Click:Connect(function(
 
                 State.LoopRunning = false
                 State.IsMovingOrInteracting = false
-                restoreCharacterCollision()
+                pcall(restoreCharacterCollision)
                 if State.ActiveTween then pcall(function() State.ActiveTween:Cancel() end) end
                 UI.ToggleBtn.Text = "BÖLGE DEVRİYESİ VE TOPLAMAYI BAŞLAT"
                 UI.ToggleBtn.BackgroundColor3 = Color3.fromRGB(46, 170, 95)
@@ -4818,7 +5003,7 @@ table.insert(State.Connections, UI.ToggleBtn.MouseButton1Click:Connect(function(
         end
     else
         State.IsMovingOrInteracting = false
-        restoreCharacterCollision()
+        pcall(restoreCharacterCollision)
         if State.ActiveTween then pcall(function() State.ActiveTween:Cancel() end) end
         UI.ToggleBtn.Text = "BÖLGE DEVRİYESİ VE TOPLAMAYI BAŞLAT"
         UI.ToggleBtn.BackgroundColor3 = Color3.fromRGB(46, 170, 95)
@@ -4832,7 +5017,7 @@ genv.DetectiveCleanup = function()
         State.CooldownEngine.Stop(nil)
     end
     State.IsMovingOrInteracting = false
-    restoreCharacterCollision()
+    pcall(restoreCharacterCollision)
     if State.ActiveTween then pcall(function() State.ActiveTween:Cancel() end) end
     for _, conn in ipairs(State.Connections) do
         pcall(function() conn:Disconnect() end)
