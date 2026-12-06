@@ -151,25 +151,6 @@ ScreenGui.Name = "SGX_DetectiveV362_" .. tostring(math.random(1000, 9999))
 ScreenGui.ResetOnSpawn = false
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 
-local function mountGui(gui)
-    if typeof(gethui) == "function" then
-        local ok, hui = pcall(gethui)
-        if ok and hui then
-            gui.Parent = hui
-            return
-        end
-    end
-    if typeof(syn) == "table" and typeof(syn.protect_gui) == "function" then
-        pcall(syn.protect_gui, gui)
-    end
-    local okCore = pcall(function()
-        gui.Parent = CoreGui
-    end)
-    if not okCore then
-        gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
-    end
-end
-
 local FloatingBtn = Instance.new("TextButton")
 FloatingBtn.Size = UDim2.new(0, 46, 0, 46)
 FloatingBtn.Position = UDim2.new(0, 15, 0.5, -23)
