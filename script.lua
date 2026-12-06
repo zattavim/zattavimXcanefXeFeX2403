@@ -144,359 +144,7 @@ local BoatMemory = {
 }
 
 -- ==========================================
--- ARAYÜZ (GUI) OLUŞTURMA
--- ==========================================
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "SGX_DetectiveV362_" .. tostring(math.random(1000, 9999))
-ScreenGui.ResetOnSpawn = false
-ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-
-local function mountGui(gui)
-    if typeof(gethui) == "function" then
-        local ok, hui = pcall(gethui)
-        if ok and hui then
-            gui.Parent = hui
-            return
-        end
-    end
-    if typeof(syn) == "table" and typeof(syn.protect_gui) == "function" then
-        pcall(syn.protect_gui, gui)
-    end
-    local okCore = pcall(function()
-        gui.Parent = CoreGui
-    end)
-    if not okCore then
-        gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
-    end
-end
-
-mountGui(ScreenGui)
-
-local FloatingBtn = Instance.new("TextButton")
-FloatingBtn.Size = UDim2.new(0, 46, 0, 46)
-FloatingBtn.Position = UDim2.new(0, 15, 0.5, -23)
-FloatingBtn.BackgroundColor3 = Color3.fromRGB(30, 33, 42)
-FloatingBtn.Text = "SGX"
-FloatingBtn.TextColor3 = Color3.fromRGB(235, 64, 90)
-FloatingBtn.Font = Enum.Font.GothamBold
-FloatingBtn.TextSize = 14
-FloatingBtn.Parent = ScreenGui
-FloatingBtn.ZIndex = 10
-Instance.new("UICorner", FloatingBtn).CornerRadius = UDim.new(1, 0)
-
-local FloatStroke = Instance.new("UIStroke")
-FloatStroke.Color = Color3.fromRGB(235, 64, 90)
-FloatStroke.Thickness = 1.5
-FloatStroke.Parent = FloatingBtn
-
-local MainFrame = Instance.new("Frame")
-MainFrame.Size = UDim2.new(0, 340, 0, 384)
-MainFrame.Position = UDim2.new(0.5, -170, 0.18, 0)
-MainFrame.BackgroundColor3 = Color3.fromRGB(20, 22, 28)
-MainFrame.BorderSizePixel = 0
-MainFrame.Active = true
-MainFrame.Visible = true
-MainFrame.Parent = ScreenGui
-Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 10)
-
-local MainStroke = Instance.new("UIStroke")
-MainStroke.Color = Color3.fromRGB(235, 64, 90)
-MainStroke.Thickness = 1.5
-MainStroke.Parent = MainFrame
-
-local dragFloatToggle, dragFloatMoved, dragFloatInput, dragFloatStart, floatStartPos
-table.insert(State.Connections, FloatingBtn.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        dragFloatToggle = true
-        dragFloatMoved = false
-        dragFloatStart = input.Position
-        floatStartPos = FloatingBtn.Position
-        input.Changed:Connect(function()
-            if input.UserInputState == Enum.UserInputState.End then
-                dragFloatToggle = false
-                if not dragFloatMoved then
-                    MainFrame.Visible = not MainFrame.Visible
-                end
-            end
-        end)
-    end
-end))
-
-table.insert(State.Connections, FloatingBtn.InputChanged:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-        dragFloatInput = input
-    end
-end))
-
-table.insert(State.Connections, UserInputService.InputChanged:Connect(function(input)
-    if input == dragFloatInput and dragFloatToggle then
-        local delta = input.Position - dragFloatStart
-        if delta.Magnitude > 8 then
-            dragFloatMoved = true
-            FloatingBtn.Position = UDim2.new(
-                floatStartPos.X.Scale,
-                floatStartPos.X.Offset + delta.X,
-                floatStartPos.Y.Scale,
-                floatStartPos.Y.Offset + delta.Y
-            )
-        end
-    end
-end))
-
-local TopBar = Instance.new("Frame")
-TopBar.Size = UDim2.new(1, 0, 0, 36)
-TopBar.BackgroundColor3 = Color3.fromRGB(30, 33, 42)
-TopBar.BorderSizePixel = 0
-TopBar.Parent = MainFrame
-Instance.new("UICorner", TopBar).CornerRadius = UDim.new(0, 10)
-
-local TitleLabel = Instance.new("TextLabel")
-TitleLabel.Size = UDim2.new(1, -75, 1, 0)
-TitleLabel.Position = UDim2.new(0, 12, 0, 0)
-TitleLabel.BackgroundTransparency = 1
-TitleLabel.Text = "SQUID GAME X | Dedektif V3.6.2"
-TitleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-TitleLabel.Font = Enum.Font.GothamBold
-TitleLabel.TextSize = 12
-TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
-TitleLabel.Parent = TopBar
-
-local MinBtn = Instance.new("TextButton")
-MinBtn.Size = UDim2.new(0, 26, 0, 26)
-MinBtn.Position = UDim2.new(1, -59, 0, 5)
-MinBtn.BackgroundColor3 = Color3.fromRGB(60, 115, 200)
-MinBtn.Text = "-"
-MinBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-MinBtn.Font = Enum.Font.GothamBold
-MinBtn.TextSize = 16
-MinBtn.Parent = TopBar
-Instance.new("UICorner", MinBtn).CornerRadius = UDim.new(0, 6)
-
-local CloseBtn = Instance.new("TextButton")
-CloseBtn.Size = UDim2.new(0, 26, 0, 26)
-CloseBtn.Position = UDim2.new(1, -31, 0, 5)
-CloseBtn.BackgroundColor3 = Color3.fromRGB(210, 50, 70)
-CloseBtn.Text = "X"
-CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-CloseBtn.Font = Enum.Font.GothamBold
-CloseBtn.TextSize = 12
-CloseBtn.Parent = TopBar
-Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0, 6)
-
-local dragging, dragInput, dragStart, startPos
-table.insert(State.Connections, TopBar.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-        dragging = true
-        dragStart = input.Position
-        startPos = MainFrame.Position
-        input.Changed:Connect(function()
-            if input.UserInputState == Enum.UserInputState.End then
-                dragging = false
-            end
-        end)
-    end
-end))
-
-table.insert(State.Connections, TopBar.InputChanged:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-        dragInput = input
-    end
-end))
-
-table.insert(State.Connections, UserInputService.InputChanged:Connect(function(input)
-    if input == dragInput and dragging then
-        local delta = input.Position - dragStart
-        MainFrame.Position = UDim2.new(
-            startPos.X.Scale,
-            startPos.X.Offset + delta.X,
-            startPos.Y.Scale,
-            startPos.Y.Offset + delta.Y
-        )
-    end
-end))
-
-local StatusBox = Instance.new("Frame")
-StatusBox.Size = UDim2.new(1, -24, 0, 74)
-StatusBox.Position = UDim2.new(0, 12, 0, 44)
-StatusBox.BackgroundColor3 = Color3.fromRGB(28, 31, 40)
-StatusBox.BorderSizePixel = 0
-StatusBox.Parent = MainFrame
-Instance.new("UICorner", StatusBox).CornerRadius = UDim.new(0, 8)
-
-local StatusLabel = Instance.new("TextLabel")
-StatusLabel.Size = UDim2.new(1, -16, 0, 22)
-StatusLabel.Position = UDim2.new(0, 8, 0, 4)
-StatusLabel.BackgroundTransparency = 1
-StatusLabel.Text = "Durum: Hazır"
-StatusLabel.TextColor3 = Color3.fromRGB(185, 195, 215)
-StatusLabel.Font = Enum.Font.GothamMedium
-StatusLabel.TextSize = 11
-StatusLabel.TextXAlignment = Enum.TextXAlignment.Left
-StatusLabel.Parent = StatusBox
-
-local ZoneLabel = Instance.new("TextLabel")
-ZoneLabel.Size = UDim2.new(1, -16, 0, 20)
-ZoneLabel.Position = UDim2.new(0, 8, 0, 26)
-ZoneLabel.BackgroundTransparency = 1
-ZoneLabel.Text = "Bölge: Taranıyor... | Tekne: Taranıyor..."
-ZoneLabel.TextColor3 = Color3.fromRGB(130, 200, 255)
-ZoneLabel.Font = Enum.Font.Gotham
-ZoneLabel.TextSize = 11
-ZoneLabel.TextXAlignment = Enum.TextXAlignment.Left
-ZoneLabel.Parent = StatusBox
-
-local CounterLabel = Instance.new("TextLabel")
-CounterLabel.Size = UDim2.new(1, -16, 0, 22)
-CounterLabel.Position = UDim2.new(0, 8, 0, 48)
-CounterLabel.BackgroundTransparency = 1
-CounterLabel.Text = string.format("Doğrulanmış Kanıt: 0 / %d", CONFIG.TargetEvidenceCount)
-CounterLabel.TextColor3 = Color3.fromRGB(255, 205, 85)
-CounterLabel.Font = Enum.Font.GothamBold
-CounterLabel.TextSize = 12
-CounterLabel.TextXAlignment = Enum.TextXAlignment.Left
-CounterLabel.Parent = StatusBox
-
-local function updateUIStatus(text)
-    if StatusLabel and StatusLabel.Parent then
-        StatusLabel.Text = "Durum: " .. text
-    end
-end
-
-local function updateUIZone(text)
-    if ZoneLabel and ZoneLabel.Parent then
-        ZoneLabel.Text = "Bölge: " .. text
-    end
-end
-
-local function updateUICounter(count)
-    State.CurrentCollected = count
-    if CounterLabel and CounterLabel.Parent then
-        CounterLabel.Text = string.format("Doğrulanmış Kanıt: %d / %d", State.CurrentCollected, CONFIG.TargetEvidenceCount)
-    end
-end
-
-local ToggleBtn = Instance.new("TextButton")
-ToggleBtn.Size = UDim2.new(1, -24, 0, 36)
-ToggleBtn.Position = UDim2.new(0, 12, 0, 126)
-ToggleBtn.BackgroundColor3 = Color3.fromRGB(46, 170, 95)
-ToggleBtn.Text = "BÖLGE DEVRİYESİ VE TOPLAMAYI BAŞLAT"
-ToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-ToggleBtn.Font = Enum.Font.GothamBold
-ToggleBtn.TextSize = 12
-ToggleBtn.Parent = MainFrame
-Instance.new("UICorner", ToggleBtn).CornerRadius = UDim.new(0, 8)
-
-local ModeBtn = Instance.new("TextButton")
-ModeBtn.Size = UDim2.new(0.62, -16, 0, 32)
-ModeBtn.Position = UDim2.new(0, 12, 0, 168)
-ModeBtn.BackgroundColor3 = Color3.fromRGB(45, 50, 64)
-ModeBtn.Text = "Hareket: Tween (Akıcı)"
-ModeBtn.TextColor3 = Color3.fromRGB(230, 235, 245)
-ModeBtn.Font = Enum.Font.GothamMedium
-ModeBtn.TextSize = 11
-ModeBtn.Parent = MainFrame
-Instance.new("UICorner", ModeBtn).CornerRadius = UDim.new(0, 8)
-
-local NoclipBtn = Instance.new("TextButton")
-NoclipBtn.Size = UDim2.new(0.38, -14, 0, 32)
-NoclipBtn.Position = UDim2.new(0.62, 2, 0, 168)
-NoclipBtn.BackgroundColor3 = Color3.fromRGB(46, 145, 95)
-NoclipBtn.Text = "Noclip: AÇIK"
-NoclipBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-NoclipBtn.Font = Enum.Font.GothamBold
-NoclipBtn.TextSize = 11
-NoclipBtn.Parent = MainFrame
-Instance.new("UICorner", NoclipBtn).CornerRadius = UDim.new(0, 8)
-
-local AddZoneBtn = Instance.new("TextButton")
-AddZoneBtn.Size = UDim2.new(0.5, -15, 0, 32)
-AddZoneBtn.Position = UDim2.new(0, 12, 0, 206)
-AddZoneBtn.BackgroundColor3 = Color3.fromRGB(55, 110, 175)
-AddZoneBtn.Text = "+ Burayı Bölge Ekle"
-AddZoneBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-AddZoneBtn.Font = Enum.Font.GothamBold
-AddZoneBtn.TextSize = 11
-AddZoneBtn.Parent = MainFrame
-Instance.new("UICorner", AddZoneBtn).CornerRadius = UDim.new(0, 6)
-
-local LearnBtn = Instance.new("TextButton")
-LearnBtn.Size = UDim2.new(0.5, -15, 0, 32)
-LearnBtn.Position = UDim2.new(0.5, 3, 0, 206)
-LearnBtn.BackgroundColor3 = Color3.fromRGB(165, 95, 45)
-LearnBtn.Text = "Yakındaki Kanıtı Öğren"
-LearnBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-LearnBtn.Font = Enum.Font.GothamBold
-LearnBtn.TextSize = 11
-LearnBtn.Parent = MainFrame
-Instance.new("UICorner", LearnBtn).CornerRadius = UDim.new(0, 6)
-
-local MinusBtn = Instance.new("TextButton")
-MinusBtn.Size = UDim2.new(0, 38, 0, 32)
-MinusBtn.Position = UDim2.new(0, 12, 0, 244)
-MinusBtn.BackgroundColor3 = Color3.fromRGB(52, 57, 72)
-MinusBtn.Text = "-1"
-MinusBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-MinusBtn.Font = Enum.Font.GothamBold
-MinusBtn.TextSize = 12
-MinusBtn.Parent = MainFrame
-Instance.new("UICorner", MinusBtn).CornerRadius = UDim.new(0, 6)
-
-local PlusBtn = Instance.new("TextButton")
-PlusBtn.Size = UDim2.new(0, 38, 0, 32)
-PlusBtn.Position = UDim2.new(0, 56, 0, 244)
-PlusBtn.BackgroundColor3 = Color3.fromRGB(52, 57, 72)
-PlusBtn.Text = "+1"
-PlusBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-PlusBtn.Font = Enum.Font.GothamBold
-PlusBtn.TextSize = 12
-PlusBtn.Parent = MainFrame
-Instance.new("UICorner", PlusBtn).CornerRadius = UDim.new(0, 6)
-
-local GoBoatBtn = Instance.new("TextButton")
-GoBoatBtn.Size = UDim2.new(1, -112, 0, 32)
-GoBoatBtn.Position = UDim2.new(0, 100, 0, 244)
-GoBoatBtn.BackgroundColor3 = Color3.fromRGB(60, 115, 200)
-GoBoatBtn.Text = "Tekneye Şimdi Teslim Et"
-GoBoatBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-GoBoatBtn.Font = Enum.Font.GothamBold
-GoBoatBtn.TextSize = 11
-GoBoatBtn.Parent = MainFrame
-Instance.new("UICorner", GoBoatBtn).CornerRadius = UDim.new(0, 6)
-
-local SaveBoatBtn = Instance.new("TextButton")
-SaveBoatBtn.Size = UDim2.new(1, -24, 0, 30)
-SaveBoatBtn.Position = UDim2.new(0, 12, 0, 282)
-SaveBoatBtn.BackgroundColor3 = Color3.fromRGB(32, 138, 150)
-SaveBoatBtn.Text = "Tekne / Deposit Konumu Kaydet"
-SaveBoatBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-SaveBoatBtn.Font = Enum.Font.GothamBold
-SaveBoatBtn.TextSize = 11
-SaveBoatBtn.Parent = MainFrame
-Instance.new("UICorner", SaveBoatBtn).CornerRadius = UDim.new(0, 6)
-
-local RebuildZonesBtn = Instance.new("TextButton")
-RebuildZonesBtn.Size = UDim2.new(1, -24, 0, 30)
-RebuildZonesBtn.Position = UDim2.new(0, 12, 0, 318)
-RebuildZonesBtn.BackgroundColor3 = Color3.fromRGB(65, 55, 85)
-RebuildZonesBtn.Text = "Oda / Bölge Listesini Yeniden Tara"
-RebuildZonesBtn.TextColor3 = Color3.fromRGB(235, 235, 245)
-RebuildZonesBtn.Font = Enum.Font.GothamMedium
-RebuildZonesBtn.TextSize = 11
-RebuildZonesBtn.Parent = MainFrame
-Instance.new("UICorner", RebuildZonesBtn).CornerRadius = UDim.new(0, 6)
-
-local FooterLabel = Instance.new("TextLabel")
-FooterLabel.Size = UDim2.new(1, -24, 0, 20)
-FooterLabel.Position = UDim2.new(0, 12, 0, 354)
-FooterLabel.BackgroundTransparency = 1
-FooterLabel.Text = "SGX İkonuyla veya [RightCtrl] ile Gizle/Aç"
-FooterLabel.TextColor3 = Color3.fromRGB(120, 130, 145)
-FooterLabel.Font = Enum.Font.Gotham
-FooterLabel.TextSize = 11
-FooterLabel.Parent = MainFrame
-
--- ==========================================
--- 1. SERVİSLER, BELLEK GÜVENLİĞİ & ORTAK AI KÖPRÜSÜ
+-- 1. SERVİSLER, GÜVENLİ BAĞLAM VE ÖNBELLEKLER
 -- ==========================================
 local Players = Players or game:GetService("Players")
 local RunService = RunService or game:GetService("RunService")
@@ -505,7 +153,30 @@ local Workspace = Workspace or game:GetService("Workspace")
 local VirtualUser = VirtualUser or game:GetService("VirtualUser")
 local HttpService = HttpService or game:GetService("HttpService")
 local ReplicatedStorage = ReplicatedStorage or game:GetService("ReplicatedStorage")
+local UserInputService = UserInputService or game:GetService("UserInputService")
+local CoreGui = CoreGui or game:GetService("CoreGui")
 local LocalPlayer = LocalPlayer or Players.LocalPlayer
+
+local genv = genv or (typeof(getgenv) == "function" and getgenv()) or _G
+CONFIG = CONFIG or {
+    TargetEvidenceCount = 5,
+    MovementMode = "Tween",
+    TweenSpeed = 48,
+    NoclipOnMove = true,
+    OffsetDistance = Vector3.new(0, 2, 0),
+    RetryInteractCount = 3,
+    ZoneScanRadius = 65,
+    MaxUnknownPropSize = 12,
+    RoomZoneKeywords = {},
+    BoatNames = {},
+    PromptBlacklist = {},
+    NonEvidencePropBlacklist = {},
+    EvidenceNames = {},
+    EvidencePromptKeywords = {},
+    GenericObjectNames = {},
+}
+State = State or {}
+BoatMemory = BoatMemory or {}
 
 local function ensureWeakKeyTable(tbl)
     if type(tbl) ~= "table" then
@@ -517,7 +188,6 @@ local function ensureWeakKeyTable(tbl)
     return tbl
 end
 
--- Gerekli State ve AI tablolarını güvenli başlat
 State.Connections = State.Connections or {}
 State.PatrolZones = State.PatrolZones or {}
 State.CustomZones = State.CustomZones or {}
@@ -527,6 +197,21 @@ State.LearnedPromptTexts = State.LearnedPromptTexts or {}
 State.ForceWhitelistObjects = ensureWeakKeyTable(State.ForceWhitelistObjects)
 State.TempBlacklist = ensureWeakKeyTable(State.TempBlacklist)
 State.CollectedCache = ensureWeakKeyTable(State.CollectedCache)
+State.CurrentCollected = State.CurrentCollected or 0
+State.CurrentZoneIndex = State.CurrentZoneIndex or 1
+State.LoopRunning = false
+State.PatrolToken = State.PatrolToken or 0
+State.PatrolThread = nil
+State.IsMovingOrInteracting = false
+State.WasNoclipping = false
+
+State.CooldownRefreshing = false
+State.CooldownToken = State.CooldownToken or 0
+State.CooldownThread = nil
+State.CooldownMemory = State.CooldownMemory or {}
+State.CooldownMemory.LearnedStages = State.CooldownMemory.LearnedStages or {}
+State.CooldownEngine = State.CooldownEngine or {}
+State.PatrolEngine = State.PatrolEngine or {}
 
 State.AI = State.AI or {}
 State.AI.TotalVisits = State.AI.TotalVisits or 0
@@ -551,7 +236,7 @@ State.AI.RegistryPrimed = State.AI.RegistryPrimed or false
 State.AI.IsBuildingZones = false
 State.AI.LastGlobalDecay = State.AI.LastGlobalDecay or os.time()
 State.AI.SessionStartTime = State.AI.SessionStartTime or os.time()
-State.AI.MatchProfile = State.AI.MatchProfile or "Auto" -- "Short" | "Medium" | "Long" | "Auto"
+State.AI.MatchProfile = State.AI.MatchProfile or "Auto"
 State.AI.SaveDirty = false
 State.AI.SaveScheduled = false
 State.AI.LastSaveTime = 0
@@ -588,7 +273,6 @@ local SCAN_CONFIG = {
     BackoffSteps = { 8, 25, 90 },
 }
 
--- Tek tabloda toplanmış performans önbellekleri (Luau local limitini korur)
 local RuntimeCache = {
     CompiledKeywords = ensureWeakKeyTable({}),
     MeshIds = ensureWeakKeyTable({}),
@@ -608,8 +292,50 @@ local PICKUP_ACTION_KEYWORDS = {
     "evidence", "clue", "topla", "al", "incele", "kanıt", "ipucu"
 }
 
+-- Harici modül fonksiyonları için güvenli sarmalayıcılar
+local function safeIsDepositPrompt(prompt, strict)
+    if typeof(isDepositPrompt) == "function" then
+        local ok, res = pcall(isDepositPrompt, prompt, strict)
+        if ok then return res == true end
+    end
+    return false
+end
+
+local function safeScanAndMemorizeBoatDeposit()
+    if typeof(scanAndMemorizeBoatDeposit) == "function" then
+        local ok, res = pcall(scanAndMemorizeBoatDeposit)
+        if ok then return res end
+    end
+    return nil
+end
+
+local function safeDepositEvidenceAtBoat()
+    if typeof(depositEvidenceAtBoat) == "function" then
+        local ok, err = pcall(depositEvidenceAtBoat)
+        if not ok then
+            warn("[DepositBoat] Hata:", err)
+            return false, err
+        end
+        return true
+    end
+    return false, "depositEvidenceAtBoat tanımlı değil"
+end
+
+local function safeSealManualBoatDepositPoint()
+    if typeof(sealManualBoatDepositPoint) == "function" then
+        local ok, err = pcall(sealManualBoatDepositPoint)
+        if not ok then
+            warn("[SaveBoat] Hata:", err)
+            return false
+        end
+        return true
+    end
+    return false
+end
+
 -- ==========================================
--- 2. KARAKTER PARÇA ÖNBELLEĞİ & ÇARPIŞMA YÖNETİMİ
+-- 2. KARAKTER, ÇARPIŞMA VE TEMEL YARDIMCILAR
+-- (Tüm motorlardan önce tanımlanır - nil/scope hatasını önler)
 -- ==========================================
 local function rebuildCharacterPartsCache(character)
     table.clear(RuntimeCache.CharParts)
@@ -630,7 +356,9 @@ local function restoreCharacterCollision()
     if next(RuntimeCache.SavedCollision) ~= nil then
         for part, origCanCollide in pairs(RuntimeCache.SavedCollision) do
             if part and part.Parent then
-                part.CanCollide = origCanCollide
+                pcall(function()
+                    part.CanCollide = origCanCollide
+                end)
             end
         end
         table.clear(RuntimeCache.SavedCollision)
@@ -639,7 +367,9 @@ local function restoreCharacterCollision()
             if part and part.Parent then
                 local n = part.Name
                 if n == "HumanoidRootPart" or n == "UpperTorso" or n == "LowerTorso" or n == "Torso" or n == "Head" then
-                    part.CanCollide = true
+                    pcall(function()
+                        part.CanCollide = true
+                    end)
                 end
             end
         end
@@ -672,77 +402,12 @@ local function bindCharacterListeners(character)
     end))
 end
 
-if LocalPlayer then
-    table.insert(State.Connections, LocalPlayer.Idled:Connect(function()
-        pcall(function()
-            VirtualUser:CaptureController()
-            VirtualUser:ClickButton2(Vector2.zero)
-        end)
-    end))
-
-    if LocalPlayer.Character then
-        bindCharacterListeners(LocalPlayer.Character)
-    end
-
-    table.insert(State.Connections, LocalPlayer.CharacterAdded:Connect(function(newChar)
-        RuntimeCache.ActiveMoveToken += 1
-        if State.ActiveTween then
-            pcall(function() State.ActiveTween:Cancel() end)
-            State.ActiveTween = nil
-        end
-        State.IsMovingOrInteracting = false
-        State.WasNoclipping = false
-        RuntimeCache.CounterLabel = nil
-
-        bindCharacterListeners(newChar)
-
-        if DetectiveAI.ResetRoundMemory then
-            DetectiveAI.ResetRoundMemory(true)
-        end
-    end))
-end
-
-table.insert(State.Connections, RunService.Stepped:Connect(function()
-    local character = LocalPlayer and LocalPlayer.Character
-    if State.IsMovingOrInteracting and CONFIG.NoclipOnMove and character then
-        State.WasNoclipping = true
-
-        local root = character:FindFirstChild("HumanoidRootPart")
-        if root then
-            root.AssemblyLinearVelocity = Vector3.zero
-            root.AssemblyAngularVelocity = Vector3.zero
-        end
-
-        if #RuntimeCache.CharParts == 0 then
-            rebuildCharacterPartsCache(character)
-        end
-
-        for i = #RuntimeCache.CharParts, 1, -1 do
-            local part = RuntimeCache.CharParts[i]
-            if part and part.Parent then
-                if part.CanCollide then
-                    if RuntimeCache.SavedCollision[part] == nil then
-                        RuntimeCache.SavedCollision[part] = true
-                    end
-                    part.CanCollide = false
-                end
-            else
-                table.remove(RuntimeCache.CharParts, i)
-            end
-        end
-    elseif State.WasNoclipping then
-        State.WasNoclipping = false
-        restoreCharacterCollision()
-    end
-end))
-
--- ==========================================
--- 3. YARDIMCI FONKSİYONLAR VE DOĞRULAMA
--- ==========================================
 local function getCharacterParts()
     local character = LocalPlayer and LocalPlayer.Character
     if not character then return nil, nil, nil end
     local rootPart = character:FindFirstChild("HumanoidRootPart")
+        or character.PrimaryPart
+        or character:FindFirstChildWhichIsA("BasePart")
     local humanoid = character:FindFirstChildOfClass("Humanoid")
     if rootPart and humanoid and humanoid.Health > 0 then
         return character, rootPart, humanoid
@@ -752,8 +417,10 @@ end
 
 local function unseatCharacter(humanoid)
     if humanoid and humanoid.Sit then
-        humanoid.Sit = false
-        humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+        pcall(function()
+            humanoid.Sit = false
+            humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+        end)
         task.wait(0.15)
     end
 end
@@ -1013,7 +680,7 @@ local function parseCounterLabel(lbl)
         return nil
     end
     local cur, max = string.match(lbl.Text, "(%d+)%s*/%s*(%d+)")
-    if cur and tonumber(max) == CONFIG.TargetEvidenceCount then
+    if cur and tonumber(max) == (CONFIG.TargetEvidenceCount or 5) then
         return tonumber(cur)
     end
     return nil
@@ -1041,15 +708,6 @@ local function getBackpackGuiCount()
         end
     end
     return nil
-end
-
-local function syncBackpackGuiCounter()
-    local num = getBackpackGuiCount()
-    if num and num ~= State.CurrentCollected then
-        if typeof(updateUICounter) == "function" then
-            updateUICounter(num)
-        end
-    end
 end
 
 local function requestStreamAt(pos)
@@ -1084,6 +742,722 @@ local function collectPartInteractives(part, callback)
     end
 end
 
+-- Karakter ve Noclip Dinleyicileri
+if LocalPlayer then
+    table.insert(State.Connections, LocalPlayer.Idled:Connect(function()
+        pcall(function()
+            VirtualUser:CaptureController()
+            VirtualUser:ClickButton2(Vector2.zero)
+        end)
+    end))
+
+    if LocalPlayer.Character then
+        bindCharacterListeners(LocalPlayer.Character)
+    end
+
+    table.insert(State.Connections, LocalPlayer.CharacterAdded:Connect(function(newChar)
+        RuntimeCache.ActiveMoveToken += 1
+        if State.ActiveTween then
+            pcall(function() State.ActiveTween:Cancel() end)
+            State.ActiveTween = nil
+        end
+        State.IsMovingOrInteracting = false
+        State.WasNoclipping = false
+        RuntimeCache.CounterLabel = nil
+
+        bindCharacterListeners(newChar)
+
+        if DetectiveAI.ResetRoundMemory then
+            DetectiveAI.ResetRoundMemory(true)
+        end
+    end))
+end
+
+table.insert(State.Connections, RunService.Stepped:Connect(function()
+    local character = LocalPlayer and LocalPlayer.Character
+    if State.IsMovingOrInteracting and CONFIG.NoclipOnMove and character then
+        State.WasNoclipping = true
+
+        local root = character:FindFirstChild("HumanoidRootPart")
+        if root then
+            root.AssemblyLinearVelocity = Vector3.zero
+            root.AssemblyAngularVelocity = Vector3.zero
+        end
+
+        if #RuntimeCache.CharParts == 0 then
+            rebuildCharacterPartsCache(character)
+        end
+
+        for i = #RuntimeCache.CharParts, 1, -1 do
+            local part = RuntimeCache.CharParts[i]
+            if part and part.Parent then
+                if part.CanCollide then
+                    if RuntimeCache.SavedCollision[part] == nil then
+                        RuntimeCache.SavedCollision[part] = true
+                    end
+                    part.CanCollide = false
+                end
+            else
+                table.remove(RuntimeCache.CharParts, i)
+            end
+        end
+    elseif State.WasNoclipping then
+        State.WasNoclipping = false
+        restoreCharacterCollision()
+    end
+end))
+
+-- ==========================================
+-- 3. MOBİL-STABİLİZE SEKMELİ ARAYÜZ (V5.0)
+-- ==========================================
+local UI = {}
+
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "SGX_DetectiveV40_" .. tostring(math.random(1000, 9999))
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+ScreenGui.IgnoreGuiInset = true
+UI.ScreenGui = ScreenGui
+
+do
+    local function mountGui(gui)
+        if typeof(gethui) == "function" then
+            local ok, hui = pcall(gethui)
+            if ok and hui then
+                gui.Parent = hui
+                return
+            end
+        end
+        if typeof(syn) == "table" and typeof(syn.protect_gui) == "function" then
+            pcall(syn.protect_gui, gui)
+        end
+        local coreGuiService = CoreGui or game:GetService("CoreGui")
+        local okCore = pcall(function()
+            gui.Parent = coreGuiService
+        end)
+        if not okCore then
+            gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+        end
+    end
+
+    mountGui(ScreenGui)
+end
+
+local function mountScreenGui(gui)
+    if gui.Parent then return end
+    local ok = pcall(function()
+        if typeof(gethui) == "function" then
+            gui.Parent = gethui()
+        else
+            gui.Parent = CoreGui
+        end
+    end)
+    if not ok or not gui.Parent then
+        local pg = LocalPlayer and LocalPlayer:FindFirstChildOfClass("PlayerGui")
+        if pg then
+            gui.Parent = pg
+        end
+    end
+end
+
+do
+    local THEME = {
+        Bg = Color3.fromRGB(18, 20, 26),
+        TopBar = Color3.fromRGB(26, 29, 38),
+        Card = Color3.fromRGB(26, 29, 38),
+        TabIdle = Color3.fromRGB(30, 34, 44),
+        TabActive = Color3.fromRGB(235, 64, 90),
+        Accent = Color3.fromRGB(235, 64, 90),
+        Success = Color3.fromRGB(44, 168, 96),
+        Danger = Color3.fromRGB(205, 55, 75),
+        Violet = Color3.fromRGB(130, 78, 205),
+        Blue = Color3.fromRGB(55, 112, 190),
+        Teal = Color3.fromRGB(34, 138, 152),
+        Amber = Color3.fromRGB(172, 102, 44),
+        Neutral = Color3.fromRGB(46, 51, 65),
+        TextMain = Color3.fromRGB(245, 247, 252),
+        TextSub = Color3.fromRGB(175, 185, 205),
+        TextInfo = Color3.fromRGB(125, 198, 255),
+        TextGold = Color3.fromRGB(255, 206, 86),
+    }
+
+    local function getViewportSize()
+        local cam = Workspace.CurrentCamera
+        return cam and cam.ViewportSize or Vector2.new(800, 450)
+    end
+
+    local function clampPositionToScreen(frame, xOffset, yOffset)
+        local vp = getViewportSize()
+        local size = frame.AbsoluteSize
+        local pad = 6
+        local maxX = math.max(pad, vp.X - size.X - pad)
+        local maxY = math.max(pad + 24, vp.Y - size.Y - pad)
+        return UDim2.new(0, math.clamp(xOffset, pad, maxX), 0, math.clamp(yOffset, pad + 24, maxY))
+    end
+
+    -- Yüzen Hızlı Erişim Butonu (Mobil Dostu)
+    local FloatingBtn = Instance.new("TextButton")
+    FloatingBtn.Size = UDim2.new(0, 46, 0, 46)
+    FloatingBtn.Position = UDim2.new(0, 14, 0, 120)
+    FloatingBtn.BackgroundColor3 = THEME.TopBar
+    FloatingBtn.Text = "SGX"
+    FloatingBtn.TextColor3 = THEME.Accent
+    FloatingBtn.Font = Enum.Font.GothamBold
+    FloatingBtn.TextSize = 13
+    FloatingBtn.AutoButtonColor = true
+    FloatingBtn.ZIndex = 20
+    FloatingBtn.Parent = ScreenGui
+    Instance.new("UICorner", FloatingBtn).CornerRadius = UDim.new(1, 0)
+
+    local FloatStroke = Instance.new("UIStroke")
+    FloatStroke.Color = THEME.Accent
+    FloatStroke.Thickness = 1.8
+    FloatStroke.Parent = FloatingBtn
+    UI.FloatingBtn = FloatingBtn
+    UI.FloatStroke = FloatStroke
+
+    local FloatDot = Instance.new("Frame")
+    FloatDot.Size = UDim2.new(0, 10, 0, 10)
+    FloatDot.Position = UDim2.new(1, -11, 0, 1)
+    FloatDot.BackgroundColor3 = THEME.Accent
+    FloatDot.BorderSizePixel = 0
+    FloatDot.ZIndex = 21
+    FloatDot.Parent = FloatingBtn
+    Instance.new("UICorner", FloatDot).CornerRadius = UDim.new(1, 0)
+    UI.FloatDot = FloatDot
+
+    -- Ana Panel (Kompakt & Ekran Ölçeklemeli)
+    local MainFrame = Instance.new("Frame")
+    MainFrame.Size = UDim2.new(0, 312, 0, 306)
+    MainFrame.Position = UDim2.new(0, 70, 0, 42)
+    MainFrame.BackgroundColor3 = THEME.Bg
+    MainFrame.BorderSizePixel = 0
+    MainFrame.Active = true
+    MainFrame.Visible = true
+    MainFrame.Parent = ScreenGui
+    Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 12)
+
+    local MainStroke = Instance.new("UIStroke")
+    MainStroke.Color = THEME.Accent
+    MainStroke.Thickness = 1.5
+    MainStroke.Parent = MainFrame
+
+    local MainScale = Instance.new("UIScale")
+    MainScale.Scale = 1
+    MainScale.Parent = MainFrame
+    UI.MainFrame = MainFrame
+
+    local function updateResponsiveScale()
+        local vp = getViewportSize()
+        local scaleH = (vp.Y - 46) / 310
+        local scaleW = (vp.X - 24) / 316
+        local targetScale = math.clamp(math.min(scaleH, scaleW, 1.0), 0.72, 1.0)
+        MainScale.Scale = targetScale
+
+        local curX = MainFrame.AbsolutePosition.X
+        local curY = MainFrame.AbsolutePosition.Y
+        if curX == 0 and curY == 0 then
+            curX = math.floor((vp.X - (312 * targetScale)) * 0.5)
+            curY = math.max(34, math.floor((vp.Y - (306 * targetScale)) * 0.45))
+        end
+        MainFrame.Position = clampPositionToScreen(MainFrame, curX, curY)
+        FloatingBtn.Position = clampPositionToScreen(FloatingBtn, FloatingBtn.AbsolutePosition.X, FloatingBtn.AbsolutePosition.Y)
+    end
+
+    -- Dokunmatik Güvenli Sürükleme Yardımcıları
+    local function attachSafeDrag(handle, targetFrame, onTap)
+        local dragging = false
+        local moved = false
+        local activeInput = nil
+        local dragStartPos = nil
+        local startAbsPos = nil
+
+        table.insert(State.Connections, handle.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+                dragging = true
+                moved = false
+                activeInput = input
+                dragStartPos = input.Position
+                startAbsPos = targetFrame.AbsolutePosition
+
+                local endConn
+                endConn = input.Changed:Connect(function()
+                    if input.UserInputState == Enum.UserInputState.End or input.UserInputState == Enum.UserInputState.Cancel then
+                        if endConn then
+                            endConn:Disconnect()
+                            endConn = nil
+                        end
+                        if activeInput == input then
+                            local wasTap = not moved
+                            dragging = false
+                            activeInput = nil
+                            if wasTap and onTap then
+                                onTap()
+                            end
+                        end
+                    end
+                end)
+            end
+        end))
+
+        table.insert(State.Connections, UserInputService.InputChanged:Connect(function(input)
+            if not dragging or not activeInput then return end
+            if input.UserInputType == Enum.UserInputType.MouseMovement or input == activeInput then
+                local delta = input.Position - dragStartPos
+                if delta.Magnitude > 10 then
+                    moved = true
+                end
+                if moved then
+                    targetFrame.Position = clampPositionToScreen(
+                        targetFrame,
+                        startAbsPos.X + delta.X,
+                        startAbsPos.Y + delta.Y
+                    )
+                end
+            end
+        end))
+    end
+
+    attachSafeDrag(FloatingBtn, FloatingBtn, function()
+        MainFrame.Visible = not MainFrame.Visible
+    end)
+
+    -- Üst Çubuk (34px)
+    local TopBar = Instance.new("Frame")
+    TopBar.Size = UDim2.new(1, 0, 0, 34)
+    TopBar.BackgroundColor3 = THEME.TopBar
+    TopBar.BorderSizePixel = 0
+    TopBar.Parent = MainFrame
+    Instance.new("UICorner", TopBar).CornerRadius = UDim.new(0, 12)
+
+    local TopBarBottomFill = Instance.new("Frame")
+    TopBarBottomFill.Size = UDim2.new(1, 0, 0, 10)
+    TopBarBottomFill.Position = UDim2.new(0, 0, 1, -10)
+    TopBarBottomFill.BackgroundColor3 = THEME.TopBar
+    TopBarBottomFill.BorderSizePixel = 0
+    TopBarBottomFill.Parent = TopBar
+
+    local TitleLabel = Instance.new("TextLabel")
+    TitleLabel.Size = UDim2.new(1, -76, 1, 0)
+    TitleLabel.Position = UDim2.new(0, 12, 0, 0)
+    TitleLabel.BackgroundTransparency = 1
+    TitleLabel.Text = "SGX | Dedektif AI V4.0"
+    TitleLabel.TextColor3 = THEME.TextMain
+    TitleLabel.Font = Enum.Font.GothamBold
+    TitleLabel.TextSize = 12
+    TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+    TitleLabel.Parent = TopBar
+
+    local MinBtn = Instance.new("TextButton")
+    MinBtn.Size = UDim2.new(0, 26, 0, 24)
+    MinBtn.Position = UDim2.new(1, -60, 0, 5)
+    MinBtn.BackgroundColor3 = THEME.Blue
+    MinBtn.Text = "−"
+    MinBtn.TextColor3 = THEME.TextMain
+    MinBtn.Font = Enum.Font.GothamBold
+    MinBtn.TextSize = 15
+    MinBtn.Parent = TopBar
+    Instance.new("UICorner", MinBtn).CornerRadius = UDim.new(0, 6)
+    UI.MinBtn = MinBtn
+
+    local CloseBtn = Instance.new("TextButton")
+    CloseBtn.Size = UDim2.new(0, 26, 0, 24)
+    CloseBtn.Position = UDim2.new(1, -30, 0, 5)
+    CloseBtn.BackgroundColor3 = THEME.Danger
+    CloseBtn.Text = "X"
+    CloseBtn.TextColor3 = THEME.TextMain
+    CloseBtn.Font = Enum.Font.GothamBold
+    CloseBtn.TextSize = 11
+    CloseBtn.Parent = TopBar
+    Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0, 6)
+    UI.CloseBtn = CloseBtn
+
+    attachSafeDrag(TopBar, MainFrame, nil)
+
+    -- Kompakt Durum Kartı (58px)
+    local StatusBox = Instance.new("Frame")
+    StatusBox.Size = UDim2.new(1, -16, 0, 58)
+    StatusBox.Position = UDim2.new(0, 8, 0, 40)
+    StatusBox.BackgroundColor3 = THEME.Card
+    StatusBox.BorderSizePixel = 0
+    StatusBox.Parent = MainFrame
+    Instance.new("UICorner", StatusBox).CornerRadius = UDim.new(0, 8)
+
+    local StatusLabel = Instance.new("TextLabel")
+    StatusLabel.Size = UDim2.new(1, -14, 0, 18)
+    StatusLabel.Position = UDim2.new(0, 7, 0, 3)
+    StatusLabel.BackgroundTransparency = 1
+    StatusLabel.Text = "Durum: Hazır"
+    StatusLabel.TextColor3 = THEME.TextSub
+    StatusLabel.Font = Enum.Font.GothamMedium
+    StatusLabel.TextSize = 11
+    StatusLabel.TextXAlignment = Enum.TextXAlignment.Left
+    StatusLabel.TextTruncate = Enum.TextTruncate.AtEnd
+    StatusLabel.Parent = StatusBox
+    UI.StatusLabel = StatusLabel
+
+    local ZoneLabel = Instance.new("TextLabel")
+    ZoneLabel.Size = UDim2.new(1, -14, 0, 17)
+    ZoneLabel.Position = UDim2.new(0, 7, 0, 21)
+    ZoneLabel.BackgroundTransparency = 1
+    ZoneLabel.Text = "Bölge: Taranıyor... | Tekne: Taranıyor..."
+    ZoneLabel.TextColor3 = THEME.TextInfo
+    ZoneLabel.Font = Enum.Font.Gotham
+    ZoneLabel.TextSize = 10
+    ZoneLabel.TextXAlignment = Enum.TextXAlignment.Left
+    ZoneLabel.TextTruncate = Enum.TextTruncate.AtEnd
+    ZoneLabel.Parent = StatusBox
+    UI.ZoneLabel = ZoneLabel
+
+    local CounterLabel = Instance.new("TextLabel")
+    CounterLabel.Size = UDim2.new(1, -14, 0, 18)
+    CounterLabel.Position = UDim2.new(0, 7, 0, 38)
+    CounterLabel.BackgroundTransparency = 1
+    CounterLabel.Text = string.format("Doğrulanmış Kanıt: 0 / %d", CONFIG.TargetEvidenceCount or 5)
+    CounterLabel.TextColor3 = THEME.TextGold
+    CounterLabel.Font = Enum.Font.GothamBold
+    CounterLabel.TextSize = 11
+    CounterLabel.TextXAlignment = Enum.TextXAlignment.Left
+    CounterLabel.Parent = StatusBox
+    UI.CounterLabel = CounterLabel
+
+    -- Sekme Çubuğu (30px)
+    local TabBar = Instance.new("Frame")
+    TabBar.Size = UDim2.new(1, -16, 0, 30)
+    TabBar.Position = UDim2.new(0, 8, 0, 104)
+    TabBar.BackgroundColor3 = THEME.Card
+    TabBar.BorderSizePixel = 0
+    TabBar.Parent = MainFrame
+    Instance.new("UICorner", TabBar).CornerRadius = UDim.new(0, 8)
+
+    local TabLayout = Instance.new("UIListLayout")
+    TabLayout.FillDirection = Enum.FillDirection.Horizontal
+    TabLayout.Padding = UDim.new(0, 4)
+    TabLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+    TabLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+    TabLayout.Parent = TabBar
+
+    local TabPadding = Instance.new("UIPadding")
+    TabPadding.PaddingLeft = UDim.new(0, 4)
+    TabPadding.PaddingRight = UDim.new(0, 4)
+    TabPadding.Parent = TabBar
+
+    -- İçerik Alanı (160px, Kaydırılabilir)
+    local ContentHolder = Instance.new("Frame")
+    ContentHolder.Size = UDim2.new(1, -16, 1, -144)
+    ContentHolder.Position = UDim2.new(0, 8, 0, 138)
+    ContentHolder.BackgroundTransparency = 1
+    ContentHolder.ClipsDescendants = true
+    ContentHolder.Parent = MainFrame
+
+    local tabs = {}
+    local tabButtons = {}
+
+    local function createTabPage(name)
+        local page = Instance.new("ScrollingFrame")
+        page.Name = "Tab_" .. name
+        page.Size = UDim2.new(1, 0, 1, 0)
+        page.BackgroundTransparency = 1
+        page.BorderSizePixel = 0
+        page.CanvasSize = UDim2.new(0, 0, 0, 0)
+        page.AutomaticCanvasSize = Enum.AutomaticSize.Y
+        page.ScrollBarThickness = 3
+        page.ScrollBarImageColor3 = THEME.Accent
+        page.Visible = false
+        page.Parent = ContentHolder
+
+        local layout = Instance.new("UIListLayout")
+        layout.FillDirection = Enum.FillDirection.Vertical
+        layout.Padding = UDim.new(0, 7)
+        layout.SortOrder = Enum.SortOrder.LayoutOrder
+        layout.Parent = page
+
+        local pad = Instance.new("UIPadding")
+        pad.PaddingTop = UDim.new(0, 2)
+        pad.PaddingBottom = UDim.new(0, 4)
+        pad.Parent = page
+
+        tabs[name] = page
+        return page
+    end
+
+    local function selectTab(activeName)
+        for name, page in pairs(tabs) do
+            page.Visible = (name == activeName)
+        end
+        for name, btn in pairs(tabButtons) do
+            local isActive = (name == activeName)
+            btn.BackgroundColor3 = isActive and THEME.TabActive or THEME.TabIdle
+            btn.TextColor3 = isActive and THEME.TextMain or THEME.TextSub
+        end
+    end
+
+    local function createTabBtn(name, label, order)
+        local btn = Instance.new("TextButton")
+        btn.Size = UDim2.new(0.333, -4, 0, 24)
+        btn.BackgroundColor3 = THEME.TabIdle
+        btn.Text = label
+        btn.TextColor3 = THEME.TextSub
+        btn.Font = Enum.Font.GothamBold
+        btn.TextSize = 11
+        btn.LayoutOrder = order
+        btn.AutoButtonColor = true
+        btn.Parent = TabBar
+        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+        tabButtons[name] = btn
+
+        table.insert(State.Connections, btn.MouseButton1Click:Connect(function()
+            selectTab(name)
+        end))
+        return btn
+    end
+
+    local function makeRow(parent, height, order)
+        local row = Instance.new("Frame")
+        row.Size = UDim2.new(1, 0, 0, height)
+        row.BackgroundTransparency = 1
+        row.LayoutOrder = order
+        row.Parent = parent
+
+        local rowLayout = Instance.new("UIListLayout")
+        rowLayout.FillDirection = Enum.FillDirection.Horizontal
+        rowLayout.Padding = UDim.new(0, 6)
+        rowLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+        rowLayout.SortOrder = Enum.SortOrder.LayoutOrder
+        rowLayout.Parent = row
+        return row
+    end
+
+    local function makeBtn(props)
+        local btn = Instance.new("TextButton")
+        btn.Size = props.Size
+        btn.BackgroundColor3 = props.Color
+        btn.Text = props.Text
+        btn.TextColor3 = props.TextColor or THEME.TextMain
+        btn.Font = props.Font or Enum.Font.GothamBold
+        btn.TextSize = props.TextSize or 11
+        btn.TextWrapped = true
+        btn.AutoButtonColor = true
+        btn.LayoutOrder = props.Order or 1
+        btn.Parent = props.Parent
+        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, props.Radius or 8)
+        return btn
+    end
+
+    local pageMain = createTabPage("Ana")
+    local pageZone = createTabPage("Konum")
+    local pageSettings = createTabPage("Ayar")
+
+    createTabBtn("Ana", "Ana Kontrol", 1)
+    createTabBtn("Konum", "Konum & AI", 2)
+    createTabBtn("Ayar", "Ayarlar", 3)
+
+    -- [SEKME 1: ANA KONTROL]
+    UI.ToggleBtn = makeBtn({
+        Parent = pageMain,
+        Size = UDim2.new(1, 0, 0, 42),
+        Color = THEME.Success,
+        Text = "DEVRİYE VE TOPLAMAYI BAŞLAT",
+        TextSize = 12,
+        Order = 1,
+    })
+
+    UI.CooldownBtn = makeBtn({
+        Parent = pageMain,
+        Size = UDim2.new(1, 0, 0, 38),
+        Color = THEME.Violet,
+        Text = "Cooldown Tazele (AI)",
+        TextSize = 12,
+        Order = 2,
+    })
+
+    local rowBoat = makeRow(pageMain, 38, 3)
+    UI.MinusBtn = makeBtn({
+        Parent = rowBoat,
+        Size = UDim2.new(0, 42, 1, 0),
+        Color = THEME.Neutral,
+        Text = "-1",
+        TextSize = 12,
+        Order = 1,
+    })
+    UI.PlusBtn = makeBtn({
+        Parent = rowBoat,
+        Size = UDim2.new(0, 42, 1, 0),
+        Color = THEME.Neutral,
+        Text = "+1",
+        TextSize = 12,
+        Order = 2,
+    })
+    UI.GoBoatBtn = makeBtn({
+        Parent = rowBoat,
+        Size = UDim2.new(1, -96, 1, 0),
+        Color = THEME.Blue,
+        Text = "Tekneye Şimdi Teslim Et",
+        TextSize = 11,
+        Order = 3,
+    })
+
+    -- [SEKME 2: KONUM & AI]
+    local rowLearn = makeRow(pageZone, 38, 1)
+    UI.AddZoneBtn = makeBtn({
+        Parent = rowLearn,
+        Size = UDim2.new(0.5, -3, 1, 0),
+        Color = THEME.Blue,
+        Text = "+ Bölge Ekle",
+        Order = 1,
+    })
+    UI.LearnBtn = makeBtn({
+        Parent = rowLearn,
+        Size = UDim2.new(0.5, -3, 1, 0),
+        Color = THEME.Amber,
+        Text = "Kanıtı Öğren",
+        Order = 2,
+    })
+
+    local rowSavePts = makeRow(pageZone, 38, 2)
+    UI.SaveBoatBtn = makeBtn({
+        Parent = rowSavePts,
+        Size = UDim2.new(0.5, -3, 1, 0),
+        Color = THEME.Teal,
+        Text = "Tekne Kaydet",
+        Order = 1,
+    })
+    UI.SaveElevatorBtn = makeBtn({
+        Parent = rowSavePts,
+        Size = UDim2.new(0.5, -3, 1, 0),
+        Color = Color3.fromRGB(84, 66, 132),
+        Text = "Asansör Kaydet",
+        Order = 2,
+    })
+
+    UI.RebuildZonesBtn = makeBtn({
+        Parent = pageZone,
+        Size = UDim2.new(1, 0, 0, 36),
+        Color = Color3.fromRGB(64, 56, 86),
+        Text = "Oda ve Tekne Listesini Yeniden Tara",
+        Font = Enum.Font.GothamMedium,
+        Order = 3,
+    })
+
+    -- [SEKME 3: AYARLAR]
+    local rowMove = makeRow(pageSettings, 38, 1)
+    UI.ModeBtn = makeBtn({
+        Parent = rowMove,
+        Size = UDim2.new(0.58, -3, 1, 0),
+        Color = THEME.Neutral,
+        Text = (CONFIG.MovementMode == "Teleport") and "Hareket: Teleport" or "Hareket: Tween",
+        Font = Enum.Font.GothamMedium,
+        Order = 1,
+    })
+    UI.NoclipBtn = makeBtn({
+        Parent = rowMove,
+        Size = UDim2.new(0.42, -3, 1, 0),
+        Color = CONFIG.NoclipOnMove and THEME.Success or Color3.fromRGB(130, 56, 68),
+        Text = CONFIG.NoclipOnMove and "Noclip: AÇIK" or "Noclip: KAPALI",
+        Order = 2,
+    })
+
+    local rowAI = makeRow(pageSettings, 36, 2)
+    UI.ProfileBtn = makeBtn({
+        Parent = rowAI,
+        Size = UDim2.new(0.5, -3, 1, 0),
+        Color = Color3.fromRGB(56, 68, 96),
+        Text = "AI Profil: " .. tostring(State.AI.MatchProfile or "Auto"),
+        TextSize = 10,
+        Order = 1,
+    })
+    UI.ResetCooldownAIBtn = makeBtn({
+        Parent = rowAI,
+        Size = UDim2.new(0.5, -3, 1, 0),
+        Color = Color3.fromRGB(122, 60, 74),
+        Text = "Asansör AI Sıfırla",
+        TextSize = 10,
+        Order = 2,
+    })
+
+    local AITelemetryLabel = Instance.new("TextLabel")
+    AITelemetryLabel.Size = UDim2.new(1, 0, 0, 34)
+    AITelemetryLabel.BackgroundColor3 = THEME.Card
+    AITelemetryLabel.TextColor3 = THEME.TextSub
+    AITelemetryLabel.Font = Enum.Font.Gotham
+    AITelemetryLabel.TextSize = 10
+    AITelemetryLabel.TextWrapped = true
+    AITelemetryLabel.Text = "AI Bilgi: Asansör öğrenimi hazır | SGX ile gizle/aç"
+    AITelemetryLabel.LayoutOrder = 3
+    AITelemetryLabel.Parent = pageSettings
+    Instance.new("UICorner", AITelemetryLabel).CornerRadius = UDim.new(0, 8)
+    UI.AITelemetryLabel = AITelemetryLabel
+
+    selectTab("Ana")
+    mountScreenGui(ScreenGui)
+    task.defer(updateResponsiveScale)
+
+    local cam = Workspace.CurrentCamera
+    if cam then
+        table.insert(State.Connections, cam:GetPropertyChangedSignal("ViewportSize"):Connect(updateResponsiveScale))
+    end
+end
+
+local function updateFloatingIndicator()
+    if not UI.FloatDot or not UI.FloatDot.Parent then return end
+    if State.CooldownRefreshing then
+        UI.FloatDot.BackgroundColor3 = Color3.fromRGB(160, 105, 245)
+        if UI.FloatStroke then UI.FloatStroke.Color = Color3.fromRGB(160, 105, 245) end
+    elseif genv.AutoDetective then
+        UI.FloatDot.BackgroundColor3 = Color3.fromRGB(46, 200, 110)
+        if UI.FloatStroke then UI.FloatStroke.Color = Color3.fromRGB(46, 200, 110) end
+    else
+        UI.FloatDot.BackgroundColor3 = Color3.fromRGB(235, 64, 90)
+        if UI.FloatStroke then UI.FloatStroke.Color = Color3.fromRGB(235, 64, 90) end
+    end
+end
+
+local function updateUIStatus(text)
+    if UI.StatusLabel and UI.StatusLabel.Parent then
+        UI.StatusLabel.Text = "Durum: " .. tostring(text)
+    end
+end
+
+local function updateUIZone(text)
+    if UI.ZoneLabel and UI.ZoneLabel.Parent then
+        UI.ZoneLabel.Text = "Bölge: " .. tostring(text)
+    end
+end
+
+local function updateUICounter(count)
+    State.CurrentCollected = math.max(0, tonumber(count) or 0)
+    if UI.CounterLabel and UI.CounterLabel.Parent then
+        UI.CounterLabel.Text = string.format(
+            "Doğrulanmış Kanıt: %d / %d",
+            State.CurrentCollected,
+            CONFIG.TargetEvidenceCount or 5
+        )
+    end
+end
+
+local function updateAITelemetry()
+    if not UI.AITelemetryLabel or not UI.AITelemetryLabel.Parent then return end
+    local learnedCount = 0
+    for _, list in pairs(State.CooldownMemory.LearnedStages or {}) do
+        if type(list) == "table" then
+            learnedCount += #list
+        end
+    end
+    UI.AITelemetryLabel.Text = string.format(
+        "AI Öğrenim: %d asansör noktası | %d oda | Profil: %s",
+        learnedCount,
+        #State.PatrolZones,
+        tostring(State.AI.MatchProfile or "Auto")
+    )
+end
+
+local function syncBackpackGuiCounter()
+    local num = getBackpackGuiCount()
+    if num and num ~= State.CurrentCollected then
+        updateUICounter(num)
+    end
+end
+
 -- ==========================================
 -- 4. TAKILMA KORUMALI & KİLİTSİZ HAREKET MOTORU
 -- ==========================================
@@ -1109,91 +1483,91 @@ local function moveToCFrame(targetCF, customOffset)
         end
     end
 
-    local offset = customOffset or CONFIG.OffsetDistance or Vector3.new(0, 2, 0)
-    local goalPos = targetCF.Position + offset
-    local goalCF = getSafeLookCFrame(goalPos, targetCF.Position)
-    local dist = (rootPart.Position - goalPos).Magnitude
+    local okMove, arrived = pcall(function()
+        local offset = customOffset or CONFIG.OffsetDistance or Vector3.new(0, 2, 0)
+        local goalPos = targetCF.Position + offset
+        local goalCF = getSafeLookCFrame(goalPos, targetCF.Position)
+        local dist = (rootPart.Position - goalPos).Magnitude
 
-    if dist < 2.2 then
-        rootPart.CFrame = getSafeLookCFrame(rootPart.Position, targetCF.Position)
-        releaseMoveState()
-        return true
-    end
-
-    if CONFIG.MovementMode == "Teleport" then
-        rootPart.CFrame = goalCF
-        task.wait(0.12)
-        releaseMoveState()
-        return rootPart.Parent ~= nil and (rootPart.Position - goalPos).Magnitude < 8
-    end
-
-    local duration = math.clamp(dist / math.max(CONFIG.TweenSpeed or 45, 15), 0.15, 8)
-    local tween = TweenService:Create(rootPart, TweenInfo.new(duration, Enum.EasingStyle.Linear), { CFrame = goalCF })
-    State.ActiveTween = tween
-    tween:Play()
-
-    local completed = false
-    local conn = tween.Completed:Connect(function()
-        completed = true
-    end)
-
-    local startTime = os.clock()
-    local lastProgressPos = rootPart.Position
-    local lastProgressTime = startTime
-    local aborted = false
-
-    while not completed and (os.clock() - startTime) < (duration + 1.5) do
-        if State.ActiveTween ~= tween or RuntimeCache.ActiveMoveToken ~= myToken then
-            aborted = true
-            break
-        end
-        if not rootPart.Parent or not humanoid.Parent or humanoid.Health <= 0 then
-            aborted = true
-            break
+        if dist < 2.2 then
+            rootPart.CFrame = getSafeLookCFrame(rootPart.Position, targetCF.Position)
+            return true
         end
 
-        local now = os.clock()
-        if (now - lastProgressTime) >= 0.9 then
-            if (rootPart.Position - lastProgressPos).Magnitude < 0.4 then
+        if CONFIG.MovementMode == "Teleport" then
+            rootPart.CFrame = goalCF
+            task.wait(0.12)
+            return rootPart.Parent ~= nil and (rootPart.Position - goalPos).Magnitude < 8
+        end
+
+        local duration = math.clamp(dist / math.max(CONFIG.TweenSpeed or 45, 15), 0.15, 8)
+        local tween = TweenService:Create(rootPart, TweenInfo.new(duration, Enum.EasingStyle.Linear), { CFrame = goalCF })
+        State.ActiveTween = tween
+        tween:Play()
+
+        local completed = false
+        local conn = tween.Completed:Connect(function()
+            completed = true
+        end)
+
+        local startTime = os.clock()
+        local lastProgressPos = rootPart.Position
+        local lastProgressTime = startTime
+        local aborted = false
+
+        while not completed and (os.clock() - startTime) < (duration + 1.5) do
+            if State.ActiveTween ~= tween or RuntimeCache.ActiveMoveToken ~= myToken then
+                aborted = true
                 break
             end
-            lastProgressPos = rootPart.Position
-            lastProgressTime = now
+            if not rootPart.Parent or not humanoid.Parent or humanoid.Health <= 0 then
+                aborted = true
+                break
+            end
+
+            local now = os.clock()
+            if (now - lastProgressTime) >= 0.9 then
+                if (rootPart.Position - lastProgressPos).Magnitude < 0.4 then
+                    break
+                end
+                lastProgressPos = rootPart.Position
+                lastProgressTime = now
+            end
+
+            task.wait(0.05)
         end
 
-        task.wait(0.05)
-    end
+        pcall(function() conn:Disconnect() end)
+        if State.ActiveTween == tween then
+            pcall(function() tween:Cancel() end)
+            State.ActiveTween = nil
+        end
 
-    pcall(function() conn:Disconnect() end)
-    if State.ActiveTween == tween then
-        pcall(function() tween:Cancel() end)
-        State.ActiveTween = nil
-    end
+        if aborted or not rootPart.Parent or not humanoid.Parent or humanoid.Health <= 0 then
+            return false
+        end
 
-    if aborted or not rootPart.Parent or not humanoid.Parent or humanoid.Health <= 0 then
-        releaseMoveState()
-        return false
-    end
+        local remaining = (rootPart.Position - goalPos).Magnitude
+        if remaining > 4.5 and remaining < 18 then
+            rootPart.CFrame = goalCF
+            task.wait(0.08)
+        end
 
-    local remaining = (rootPart.Position - goalPos).Magnitude
-    if remaining > 4.5 and remaining < 18 then
-        rootPart.CFrame = goalCF
-        task.wait(0.08)
-    end
+        return (rootPart.Position - goalPos).Magnitude < 8
+    end)
 
-    local arrived = (rootPart.Position - goalPos).Magnitude < 8
     releaseMoveState()
-    return arrived
+    return okMove and arrived == true
 end
 
 -- ==========================================
--- 5. DETECTIVE AI ÇEKİRDEK, DECAY, SPATIAL DIFFUSION, UCB1 & JSON v2
--- (do..end bloğu üst düzey local limitini korur)
+-- 5. DETECTIVE AI ÇEKİRDEK, DECAY, SPATIAL DIFFUSION, UCB1 & JSON v3
+-- (Cooldown AI öğrenme verileri de otomatik kaydedilir)
 -- ==========================================
 do
     local MATCH_PROFILES = {
         Short = {
-            HalfLifeSeconds = 360,     -- 6 dk
+            HalfLifeSeconds = 360,
             RoundDecayFactor = 0.72,
             ExplorationC = 0.90,
             StalenessWindow = 45,
@@ -1201,7 +1575,7 @@ do
             FeatureHalfLifeMult = 3.0,
         },
         Medium = {
-            HalfLifeSeconds = 1200,    -- 20 dk
+            HalfLifeSeconds = 1200,
             RoundDecayFactor = 0.85,
             ExplorationC = 0.65,
             StalenessWindow = 90,
@@ -1209,7 +1583,7 @@ do
             FeatureHalfLifeMult = 4.5,
         },
         Long = {
-            HalfLifeSeconds = 2700,    -- 45 dk
+            HalfLifeSeconds = 2700,
             RoundDecayFactor = 0.92,
             ExplorationC = 0.45,
             StalenessWindow = 150,
@@ -1237,31 +1611,30 @@ do
         FeaturePruneEpsilon = 0.015,
     }
 
-    -- Komşu Odalara Isı Yayılımı (Spatial Diffusion) Ayarları
     local SPATIAL_CONFIG = {
         Enabled = true,
-        DiffusionRadius = 95,          -- Isı yayılım menzili (stud)
-        Sigma = 45,                    -- Gaussian yayılım genişliği
-        VerticalWeight = 2.6,          -- Kat farkı mesafe çarpanı
-        MaxVerticalDelta = 20,         -- Farklı katlara aşırı sıçramayı keser
-        MaxNeighbors = 6,              -- Oda başına en fazla komşu sayısı
-        MinEdgeWeight = 0.08,          -- Bundan zayıf komşuluk bağları elenir
-        HitHeatGain = 0.75,            -- Kanıt bulunduğunda komşulara giden temel ısı
-        MaxSpatialHeat = 2.5,          -- Tek bir odada birikebilecek maksimum ısı
-        MissSelfCoolFactor = 0.35,     -- Boş çıkan odanın kendi ısısını soğutma çarpanı
-        MissNeighborCoolRate = 0.12,   -- Boş çıkan odanın komşulara verdiği hafif soğuma
-        HeatHalfLifeRatio = 0.35,      -- Profil yarı ömrüne göre ısının sönümlenme oranı
-        RoundHeatDecayFactor = 0.50,   -- Tur yenilendiğinde yayılan ısının sönüm çarpanı
-        DirectHeatWeight = 0.32,       -- Kısa vadeli yayılan ısının UCB1 skoru ağırlığı
-        MaxDirectBonus = 0.45,         -- Kısa vadeli ısı bonusu tavanı
-        PassivePullWeight = 0.45,      -- Komşuların geçmiş başarı oranından gelen pasif çekim
-        MaxPassiveBonus = 0.25,        -- Pasif çekim bonusu tavanı
-        MaxTotalBonus = 0.60,          -- Toplam Spatial Diffusion skor tavanı
+        DiffusionRadius = 95,
+        Sigma = 45,
+        VerticalWeight = 2.6,
+        MaxVerticalDelta = 20,
+        MaxNeighbors = 6,
+        MinEdgeWeight = 0.08,
+        HitHeatGain = 0.75,
+        MaxSpatialHeat = 2.5,
+        MissSelfCoolFactor = 0.35,
+        MissNeighborCoolRate = 0.12,
+        HeatHalfLifeRatio = 0.35,
+        RoundHeatDecayFactor = 0.50,
+        DirectHeatWeight = 0.32,
+        MaxDirectBonus = 0.45,
+        PassivePullWeight = 0.45,
+        MaxPassiveBonus = 0.25,
+        MaxTotalBonus = 0.60,
     }
     DetectiveAI.SpatialConfig = SPATIAL_CONFIG
 
     local PERSIST_CONFIG = {
-        SchemaVersion = 2,
+        SchemaVersion = 3,
         AutoSaveDebounce = 5,
         MinSaveInterval = 12,
         MaxZones = 150,
@@ -1273,13 +1646,25 @@ do
         return math.floor((tonumber(n) or 0) * 1000 + 0.5) / 1000
     end
 
+    local function vecToTable(v)
+        if typeof(v) ~= "Vector3" then return nil end
+        return { x = round3(v.X), y = round3(v.Y), z = round3(v.Z) }
+    end
+
+    local function tableToVec(t)
+        if type(t) ~= "table" then return nil end
+        if type(t.x) == "number" and type(t.y) == "number" and type(t.z) == "number" then
+            return Vector3.new(t.x, t.y, t.z)
+        end
+        return nil
+    end
+
     local function getFeatureHalfLife(bucketName)
         local profile = DetectiveAI.GetActiveProfile()
         local bMult = DECAY_CONFIG.FeatureBucketMult[bucketName] or 1.0
         return math.max(300, profile.HalfLifeSeconds * profile.FeatureHalfLifeMult * bMult)
     end
 
-    -- Temel AI Yardımcıları
     function DetectiveAI.GetInventoryFillRatio()
         local target = math.max(tonumber(CONFIG.TargetEvidenceCount) or 1, 1)
         local count = getBackpackGuiCount() or tonumber(State.CurrentCollected) or 0
@@ -1335,7 +1720,6 @@ do
         end
     end
 
-    -- Oyun Süresi Profilleri
     function DetectiveAI.GetActiveProfile()
         local mode = State.AI.MatchProfile or "Auto"
         if mode ~= "Auto" and MATCH_PROFILES[mode] then
@@ -1355,12 +1739,12 @@ do
     function DetectiveAI.SetMatchProfile(profileName)
         if profileName == "Auto" or MATCH_PROFILES[profileName] then
             State.AI.MatchProfile = profileName
+            updateAITelemetry()
             return true
         end
         return false
     end
 
-    -- Komşu Odalar Grafı & Isı Yayılımı (Spatial Diffusion)
     function DetectiveAI.RebuildZoneNeighbors()
         local neighborsMap = State.AI.ZoneNeighbors
         table.clear(neighborsMap)
@@ -1379,7 +1763,6 @@ do
         local maxVert = SPATIAL_CONFIG.MaxVerticalDelta
         local minWeight = SPATIAL_CONFIG.MinEdgeWeight
         local maxNeighbors = SPATIAL_CONFIG.MaxNeighbors
-
         local totalLinks = 0
 
         for i = 1, count do
@@ -1412,9 +1795,7 @@ do
                 end
 
                 if #list > maxNeighbors then
-                    table.sort(list, function(a, b)
-                        return a.Weight > b.Weight
-                    end)
+                    table.sort(list, function(a, b) return a.Weight > b.Weight end)
                     for k = #list, maxNeighbors + 1, -1 do
                         list[k] = nil
                     end
@@ -1454,24 +1835,18 @@ do
                         DetectiveAI.ApplyZoneDecay(nKey, now)
                         local nStat = DetectiveAI.GetOrCreateZoneStat(nKey)
                         local currentHeat = tonumber(nStat.SpatialHeat) or 0
-                        nStat.SpatialHeat = math.clamp(
-                            currentHeat + (impulse * edge.Weight),
-                            0,
-                            SPATIAL_CONFIG.MaxSpatialHeat
-                        )
+                        nStat.SpatialHeat = math.clamp(currentHeat + (impulse * edge.Weight), 0, SPATIAL_CONFIG.MaxSpatialHeat)
                         nStat.LastUpdated = now
                     end
                 end
             end
         else
-            -- Boş çıkan odanın kendi birikmiş ısısını hızla soğut
             local selfStat = State.AI.ZoneStats[sourceZone.Key]
             if selfStat then
                 local cooled = (tonumber(selfStat.SpatialHeat) or 0) * SPATIAL_CONFIG.MissSelfCoolFactor
                 selfStat.SpatialHeat = cooled >= 0.005 and cooled or 0
             end
 
-            -- Komşulara hafif soğuma sinyali yay
             if neighbors then
                 for _, edge in ipairs(neighbors) do
                     local nStat = State.AI.ZoneStats[edge.Key]
@@ -1512,17 +1887,13 @@ do
             end
 
             if weightSum > 0 then
-                passiveBonus = math.min(
-                    (weightedPull / weightSum) * SPATIAL_CONFIG.PassivePullWeight,
-                    SPATIAL_CONFIG.MaxPassiveBonus
-                )
+                passiveBonus = math.min((weightedPull / weightSum) * SPATIAL_CONFIG.PassivePullWeight, SPATIAL_CONFIG.MaxPassiveBonus)
             end
         end
 
         return math.min(directBonus + passiveBonus, SPATIAL_CONFIG.MaxTotalBonus)
     end
 
-    -- ZoneStats Yaşlandırma (Lazy + Batch)
     function DetectiveAI.GetOrCreateZoneStat(zoneKey)
         local stat = State.AI.ZoneStats[zoneKey]
         if not stat then
@@ -1538,12 +1909,8 @@ do
             }
             State.AI.ZoneStats[zoneKey] = stat
         else
-            if not stat.LastUpdated then
-                stat.LastUpdated = os.time()
-            end
-            if stat.SpatialHeat == nil then
-                stat.SpatialHeat = 0
-            end
+            if not stat.LastUpdated then stat.LastUpdated = os.time() end
+            if stat.SpatialHeat == nil then stat.SpatialHeat = 0 end
         end
         return stat
     end
@@ -1563,7 +1930,6 @@ do
 
         local profile = DetectiveAI.GetActiveProfile()
         local factor = 0.5 ^ (dt / profile.HalfLifeSeconds)
-
         local heatHalfLife = math.max(45, profile.HalfLifeSeconds * SPATIAL_CONFIG.HeatHalfLifeRatio)
         local heatFactor = 0.5 ^ (dt / heatHalfLife)
 
@@ -1573,9 +1939,7 @@ do
         stat.Misses = (tonumber(stat.Misses) or 0) * factor
         stat.TotalFound = (tonumber(stat.TotalFound) or 0) * factor
         stat.SpatialHeat = (tonumber(stat.SpatialHeat) or 0) * heatFactor
-        if stat.SpatialHeat < 0.005 then
-            stat.SpatialHeat = 0
-        end
+        if stat.SpatialHeat < 0.005 then stat.SpatialHeat = 0 end
         stat.LastUpdated = now
 
         State.AI.TotalVisits = math.max(0, (tonumber(State.AI.TotalVisits) or 0) - (oldVisits - stat.Visits))
@@ -1593,13 +1957,8 @@ do
 
     function DetectiveAI.DecayAllZones(extraMultiplier, heatMultiplier)
         local now = os.time()
-        local mult = (type(extraMultiplier) == "number")
-            and math.clamp(extraMultiplier, 0.05, 1.0)
-            or 1.0
-        local hMult = (type(heatMultiplier) == "number")
-            and math.clamp(heatMultiplier, 0.05, 1.0)
-            or mult
-
+        local mult = (type(extraMultiplier) == "number") and math.clamp(extraMultiplier, 0.05, 1.0) or 1.0
+        local hMult = (type(heatMultiplier) == "number") and math.clamp(heatMultiplier, 0.05, 1.0) or mult
         local newTotalVisits = 0
         local prunedCount = 0
 
@@ -1614,9 +1973,7 @@ do
                 end
                 if hMult < 1.0 then
                     stat.SpatialHeat = (tonumber(stat.SpatialHeat) or 0) * hMult
-                    if stat.SpatialHeat < 0.005 then
-                        stat.SpatialHeat = 0
-                    end
+                    if stat.SpatialHeat < 0.005 then stat.SpatialHeat = 0 end
                 end
 
                 if stat.Visits < DECAY_CONFIG.MinZoneWeight
@@ -1638,7 +1995,6 @@ do
         return prunedCount, newTotalVisits
     end
 
-    -- FeatureConfidence Yaşlandırma (Tabana Yakınsayan)
     function DetectiveAI.ApplyFeatureDecay(bucketName, key, nowUnix)
         local bucket = State.AI.FeatureConfidence[bucketName]
         if not bucket then return nil end
@@ -1664,7 +2020,6 @@ do
         local baseline = DECAY_CONFIG.FeatureBaseline[bucketName] or 0.35
         local halfLife = getFeatureHalfLife(bucketName)
         local factor = 0.5 ^ (dt / halfLife)
-
         local decayed = math.clamp(baseline + ((rawVal - baseline) * factor), 0.05, 1.0)
 
         if math.abs(decayed - baseline) <= DECAY_CONFIG.FeaturePruneEpsilon and dt >= halfLife then
@@ -1702,10 +2057,7 @@ do
 
     function DetectiveAI.ApplyRoundDecay()
         local profile = DetectiveAI.GetActiveProfile()
-        local prunedZones, totalVisits = DetectiveAI.DecayAllZones(
-            profile.RoundDecayFactor,
-            SPATIAL_CONFIG.RoundHeatDecayFactor
-        )
+        local prunedZones, totalVisits = DetectiveAI.DecayAllZones(profile.RoundDecayFactor, SPATIAL_CONFIG.RoundHeatDecayFactor)
         local prunedFeatures = DetectiveAI.DecayAllFeatures()
         return prunedZones, totalVisits, prunedFeatures
     end
@@ -1727,24 +2079,16 @@ do
         end
     end
 
-    -- JSON v2 Depolama Adaptörü ve Kayıt Akışı
     local function getDefaultRemoteAdapter()
         local remote = ReplicatedStorage:FindFirstChild(PERSIST_CONFIG.RemoteName)
-        if not (remote and remote:IsA("RemoteFunction")) then
-            return nil
-        end
-
+        if not (remote and remote:IsA("RemoteFunction")) then return nil end
         return {
             Read = function()
-                local ok, res = pcall(function()
-                    return remote:InvokeServer("Load")
-                end)
+                local ok, res = pcall(function() return remote:InvokeServer("Load") end)
                 return ok and res or nil
             end,
             Write = function(jsonStr)
-                local ok, res = pcall(function()
-                    return remote:InvokeServer("Save", jsonStr)
-                end)
+                local ok, res = pcall(function() return remote:InvokeServer("Save", jsonStr) end)
                 return ok and res == true
             end,
         }
@@ -1787,9 +2131,7 @@ do
             end
         end
 
-        table.sort(entries, function(a, b)
-            return a.v > b.v
-        end)
+        table.sort(entries, function(a, b) return a.v > b.v end)
 
         local outVals, outTs = {}, {}
         for i = 1, math.min(#entries, limit) do
@@ -1826,15 +2168,82 @@ do
             end
         end
 
-        table.sort(entries, function(a, b)
-            return a.weight > b.weight
-        end)
+        table.sort(entries, function(a, b) return a.weight > b.weight end)
 
         local out = {}
         for i = 1, math.min(#entries, limit) do
             out[entries[i].key] = entries[i].data
         end
         return out
+    end
+
+    local function serializeCooldownSpatial()
+        local out = {
+            DormsDoorPos = State.CooldownMemory.DormsDoorCF and vecToTable(State.CooldownMemory.DormsDoorCF.Position) or nil,
+            DormsEntryDir = vecToTable(State.CooldownMemory.DormsEntryDir),
+            ElevatorPanelOffset = vecToTable(State.CooldownMemory.ElevatorPanelOffset),
+            LearnedStages = {},
+        }
+        for stageKey, list in pairs(State.CooldownMemory.LearnedStages or {}) do
+            if type(list) == "table" and #list > 0 then
+                local arr = {}
+                for _, item in ipairs(list) do
+                    table.insert(arr, {
+                        StandPos = vecToTable(item.StandPos),
+                        StandOffset = vecToTable(item.StandOffset),
+                        FacingDir = vecToTable(item.FacingDir),
+                        Confidence = round3(item.Confidence or 0.5),
+                        Success = math.floor(item.Success or 0),
+                        Fail = math.floor(item.Fail or 0),
+                        UpdatedAt = math.floor(item.UpdatedAt or os.time()),
+                    })
+                end
+                out.LearnedStages[stageKey] = arr
+            end
+        end
+        return out
+    end
+
+    local function deserializeCooldownSpatial(tbl)
+        if type(tbl) ~= "table" then return end
+        local doorPos = tableToVec(tbl.DormsDoorPos)
+        local entryDir = tableToVec(tbl.DormsEntryDir)
+        if doorPos then
+            State.CooldownMemory.DormsDoorCF = entryDir
+                and getSafeLookCFrame(doorPos, doorPos + entryDir)
+                or CFrame.new(doorPos)
+        end
+        if entryDir then
+            State.CooldownMemory.DormsEntryDir = entryDir
+        end
+        local panelOff = tableToVec(tbl.ElevatorPanelOffset)
+        if panelOff then
+            State.CooldownMemory.ElevatorPanelOffset = panelOff
+        end
+        if type(tbl.LearnedStages) == "table" then
+            State.CooldownMemory.LearnedStages = State.CooldownMemory.LearnedStages or {}
+            for stageKey, arr in pairs(tbl.LearnedStages) do
+                if type(arr) == "table" then
+                    local restored = {}
+                    for _, item in ipairs(arr) do
+                        local sp = tableToVec(item.StandPos)
+                        local so = tableToVec(item.StandOffset)
+                        if sp or so then
+                            table.insert(restored, {
+                                StandPos = sp,
+                                StandOffset = so,
+                                FacingDir = tableToVec(item.FacingDir),
+                                Confidence = math.clamp(tonumber(item.Confidence) or 0.55, 0.05, 1.0),
+                                Success = math.max(0, tonumber(item.Success) or 0),
+                                Fail = math.max(0, tonumber(item.Fail) or 0),
+                                UpdatedAt = tonumber(item.UpdatedAt) or os.time(),
+                            })
+                        end
+                    end
+                    State.CooldownMemory.LearnedStages[stageKey] = restored
+                end
+            end
+        end
     end
 
     function DetectiveAI.SetStorageAdapter(adapter)
@@ -1876,6 +2285,7 @@ do
                 TotalVisits = round3(math.max(0, tonumber(State.AI.TotalVisits) or 0)),
                 ZoneStats = serializeZoneStats(State.AI.ZoneStats, PERSIST_CONFIG.MaxZones),
             },
+            CooldownSpatial = serializeCooldownSpatial(),
         }
     end
 
@@ -1890,10 +2300,8 @@ do
     end
 
     function DetectiveAI.ImportMemoryTable(data)
-        if type(data) ~= "table" then
-            return false, "Geçersiz veri formatı"
-        end
-        if data.SchemaVersion and data.SchemaVersion ~= 1 and data.SchemaVersion ~= PERSIST_CONFIG.SchemaVersion then
+        if type(data) ~= "table" then return false, "Geçersiz veri formatı" end
+        if data.SchemaVersion and data.SchemaVersion ~= 1 and data.SchemaVersion ~= 2 and data.SchemaVersion ~= PERSIST_CONFIG.SchemaVersion then
             return false, "Uyumsuz şema sürümü"
         end
 
@@ -1956,22 +2364,22 @@ do
             end
         end
 
+        if type(data.CooldownSpatial) == "table" then
+            deserializeCooldownSpatial(data.CooldownSpatial)
+        end
+
         local prunedZones = DetectiveAI.DecayAllZones()
         local prunedFeatures = DetectiveAI.DecayAllFeatures()
+        updateAITelemetry()
 
         return true, string.format(
-            "%d imza, %d oda yüklendi (%d oda / %d özellik budandı)",
-            loadedSignatures,
-            loadedZones,
-            prunedZones,
-            prunedFeatures
+            "%d imza, %d oda yüklendi (%d/%d budandı)",
+            loadedSignatures, loadedZones, prunedZones, prunedFeatures
         )
     end
 
     function DetectiveAI.DeserializeMemory(rawJson)
-        if type(rawJson) ~= "string" or #rawJson < 2 then
-            return false, "Boş JSON"
-        end
+        if type(rawJson) ~= "string" or #rawJson < 2 then return false, "Boş JSON" end
         local ok, decoded = pcall(HttpService.JSONDecode, HttpService, rawJson)
         if not ok then
             warn("[DetectiveAI] JSONDecode hatası:", decoded)
@@ -1985,12 +2393,8 @@ do
         if not adapter or type(adapter.Write) ~= "function" then
             return false, "Depolama adaptörü bulunamadı"
         end
-
         local jsonStr = DetectiveAI.SerializeMemory()
-        if not jsonStr then
-            return false, "JSON üretilemedi"
-        end
-
+        if not jsonStr then return false, "JSON üretilemedi" end
         if adapter.Write(jsonStr) then
             State.AI.SaveDirty = false
             State.AI.LastSaveTime = os.clock()
@@ -2007,12 +2411,10 @@ do
         task.delay(PERSIST_CONFIG.AutoSaveDebounce, function()
             State.AI.SaveScheduled = false
             if not State.AI.SaveDirty then return end
-
             local elapsed = os.clock() - State.AI.LastSaveTime
             if elapsed < PERSIST_CONFIG.MinSaveInterval then
                 task.wait(PERSIST_CONFIG.MinSaveInterval - elapsed)
             end
-
             if State.AI.SaveDirty then
                 DetectiveAI.FlushSave()
             end
@@ -2024,25 +2426,17 @@ do
         if not adapter or type(adapter.Read) ~= "function" then
             return false, "Depolama adaptörü yok"
         end
-
         local rawJson = adapter.Read()
-        if not rawJson then
-            return false, "Önceki oturum kaydı yok"
-        end
-
+        if not rawJson then return false, "Önceki oturum kaydı yok" end
         local ok, msg = DetectiveAI.DeserializeMemory(rawJson)
-        if ok and typeof(updateUIStatus) == "function" then
-            updateUIStatus("AI Hafıza: " .. msg)
-        end
+        if ok then updateUIStatus("AI Hafıza: " .. msg) end
         return ok, msg
     end
 
-    -- Özellik Pekiştirme (Tek Noktadan Decay + Otomatik Kayıt)
     function DetectiveAI.ReinforceFeature(bucketName, key, delta)
         if not key or key == "" then return end
         local bucket = State.AI.FeatureConfidence[bucketName]
         if not bucket then return end
-
         local tsBucket = State.AI.FeatureTimestamps[bucketName]
         if not tsBucket then
             tsBucket = {}
@@ -2053,11 +2447,9 @@ do
         local current = DetectiveAI.ApplyFeatureDecay(bucketName, key) or baseline
         bucket[key] = math.clamp(current + (delta or 0.25), 0.05, 1.0)
         tsBucket[key] = os.time()
-
         DetectiveAI.RequestSave()
     end
 
-    -- Oda Ziyaret Kaydı (Decay + Komşulara Isı Yayılımı + Otomatik Kayıt)
     function DetectiveAI.RecordZoneVisit(zone, foundCount)
         if not zone or not zone.Key then return end
         DetectiveAI.ApplyZoneDecay(zone.Key)
@@ -2083,12 +2475,8 @@ do
         end
     end
 
-    -- Yaşlandırma Duyarlı Aday Skorlayıcı
     function DetectiveAI.ScoreCandidate(rootObj, anchorPart, promptObj)
-        if not rootObj or not anchorPart then
-            return -999, "Geçersiz nesne"
-        end
-
+        if not rootObj or not anchorPart then return -999, "Geçersiz nesne" end
         if DetectiveAI.IsTempBlacklisted(rootObj) or State.CollectedCache[rootObj] then
             return -500, "Kara liste/Toplanmış"
         end
@@ -2102,7 +2490,6 @@ do
         if anchorPart:IsA("Seat") or anchorPart:IsA("VehicleSeat") or matchesKeyword(combined, CONFIG.BoatNames) then
             return -999, "Tekne/Koltuk filtresi"
         end
-
         if State.ForceWhitelistObjects[rootObj] or State.ForceWhitelistObjects[anchorPart] then
             return 100, "Manuel Whitelist"
         end
@@ -2169,7 +2556,6 @@ do
         return score, table.concat(reasons, "+")
     end
 
-    -- Dinamik Profilli & Isı Yayılımlı UCB1 Devriye Seçici
     function DetectiveAI.SelectNextPatrolZone(currentPos, boatPos, inventoryFillRatio)
         if #State.PatrolZones == 0 then return nil, 0 end
 
@@ -2190,13 +2576,11 @@ do
 
         for _, zone in ipairs(State.PatrolZones) do
             local stat = DetectiveAI.GetOrCreateZoneStat(zone.Key)
-
             local hitRate = (stat.Hits + 1) / (stat.Visits + 2)
             local ucbBonus = profile.ExplorationC * math.sqrt(math.log(totalVisits + 2) / (stat.Visits + 1))
 
             local elapsed = stat.LastVisited > 0 and (now - stat.LastVisited) or (profile.StalenessWindow * 1.3)
             local stalenessBonus = math.min(elapsed / profile.StalenessWindow, 1.0) * 0.45
-
             local densityBonus = math.min((zone.Density or 1) * 0.06, 0.35)
             local customBonus = zone.IsCustom and 0.25 or 0
             local spatialBonus = DetectiveAI.ComputeZoneSpatialBonus(zone)
@@ -2217,16 +2601,8 @@ do
             end
 
             local recentCooldownPenalty = (stat.LastVisited > 0 and elapsed < profile.RecentCooldown) and 1.5 or 0
-
-            local finalScore = (hitRate * 1.2)
-                + ucbBonus
-                + stalenessBonus
-                + densityBonus
-                + customBonus
-                + spatialBonus
-                + boatRouteBonus
-                - distPenalty
-                - recentCooldownPenalty
+            local finalScore = (hitRate * 1.2) + ucbBonus + stalenessBonus + densityBonus
+                + customBonus + spatialBonus + boatRouteBonus - distPenalty - recentCooldownPenalty
 
             if finalScore > bestScore then
                 bestScore = finalScore
@@ -2237,14 +2613,13 @@ do
         return bestZone, bestScore
     end
 
-    -- Birleşik Canlı İzleyici
     function DetectiveAI.StartLiveWatcher()
         if State.AI.WatcherConn then
-            State.AI.WatcherConn:Disconnect()
+            pcall(function() State.AI.WatcherConn:Disconnect() end)
             State.AI.WatcherConn = nil
         end
         if State.AI.WatcherRemoveConn then
-            State.AI.WatcherRemoveConn:Disconnect()
+            pcall(function() State.AI.WatcherRemoveConn:Disconnect() end)
             State.AI.WatcherRemoveConn = nil
         end
 
@@ -2255,7 +2630,7 @@ do
                 if not desc or not desc.Parent or isPlayerCharacterDescendant(desc) then return end
                 State.AI.InteractiveRegistry[desc] = true
 
-                if desc:IsA("ProximityPrompt") and isDepositPrompt(desc, true) then return end
+                if desc:IsA("ProximityPrompt") and safeIsDepositPrompt(desc, true) then return end
 
                 local rootObj, anchorPart = resolveEvidenceRoot(desc)
                 if not rootObj or not anchorPart then return end
@@ -2401,7 +2776,6 @@ do
         return (aiScore * 0.85) + distScore + priorityBonus + liveBonus - holdPenalty
     end
 
-    -- Temiz Kapatma Yardımcıları
     function DetectiveAI.Cleanup()
         if State.AI.WatcherConn then
             pcall(function() State.AI.WatcherConn:Disconnect() end)
@@ -2422,7 +2796,1247 @@ do
 end
 
 -- ==========================================
--- 6. PART 1: TEK GEÇİŞLİ ODA TARAMA & AI ÖĞRENME MOTORU
+-- 6. COOLDOWN MEKÂNSAL AI & ÖĞRENME MOTORU (V5.0)
+-- (360° Raycast Çevre Algılama + LOS + Engelden Kaçınma + Pekiştirmeli Öğrenme)
+-- ==========================================
+do
+    local activeCooldownTween = nil
+    local activeTempConns = {}
+    local lastBtnClickAt = 0
+
+    local CD_CONFIG = {
+        DoorOpenKeywords = { "open door", "open" },
+        DoorRejectKeywords = { "close door", "close" },
+        LobbyKeywords = { "lobby" },
+        FacilityKeywords = { "facility" },
+        DoorProbeKeywords = { "door", "button", "panel", "elevator", "lift", "switch", "keypad", "dorms", "station" },
+        PanelProbeKeywords = { "lobby", "facility", "button", "panel", "elevator", "lift", "console", "screen", "keypad", "switch" },
+        MapElevatorKeywords = { "elevator", "lift" },
+        MapDormsKeywords = { "dorm", "dorms", "station" },
+
+        PromptDetectRadius = 18,
+        LocalProbeRadius = 24,
+        StandRings = { 3.1, 4.6 },
+        StandAngles = 8,
+        MaxLearnedPerStage = 6,
+        SpotMergeDist = 2.0,
+        PromptAppearTimeout = 1.6,
+        SpotWaitSeconds = 0.72,
+        DoorOpenWait = 1.45,
+        ElevatorRideMaxWait = 6.0,
+        ElevatorPostMoveDoorWait = 1.4,
+        ElevatorStaticDoorWait = 2.5,
+        ForwardWalkDistance = 11,
+        LobbyWaitSeconds = 1.0,
+        ReturnWaitSeconds = 1.0,
+        DefaultMoveSpeed = 48,
+    }
+
+    local function clearTempConns()
+        for i = #activeTempConns, 1, -1 do
+            pcall(function() activeTempConns[i]:Disconnect() end)
+            activeTempConns[i] = nil
+        end
+    end
+
+    local function trackTempConn(conn)
+        if conn then
+            table.insert(activeTempConns, conn)
+        end
+        return conn
+    end
+
+    local function isTokenAlive(token)
+        return State.CooldownRefreshing == true and State.CooldownToken == token
+    end
+
+    local function setCooldownButtonUI(running)
+        if UI.CooldownBtn and UI.CooldownBtn.Parent then
+            if running then
+                UI.CooldownBtn.Text = "Cooldown Durdur"
+                UI.CooldownBtn.BackgroundColor3 = Color3.fromRGB(205, 55, 75)
+            else
+                UI.CooldownBtn.Text = "Cooldown Tazele (AI)"
+                UI.CooldownBtn.BackgroundColor3 = Color3.fromRGB(130, 78, 205)
+            end
+        end
+        updateFloatingIndicator()
+    end
+
+    local function waitInterruptible(seconds, token)
+        local deadline = os.clock() + seconds
+        while os.clock() < deadline do
+            if not isTokenAlive(token) then return false end
+            task.wait(0.05)
+        end
+        return isTokenAlive(token)
+    end
+
+    local function flatDir(vec, fallback)
+        local f = Vector3.new(vec.X, 0, vec.Z)
+        if f.Magnitude > 0.01 then return f.Unit end
+        if fallback then
+            local fb = Vector3.new(fallback.X, 0, fallback.Z)
+            if fb.Magnitude > 0.01 then return fb.Unit end
+        end
+        return Vector3.new(0, 0, -1)
+    end
+
+    local function getPromptTextLower(inst)
+        if inst:IsA("ProximityPrompt") then
+            return string.lower((inst.ActionText or "") .. " " .. (inst.ObjectText or "") .. " " .. (inst.Name or ""))
+        end
+        return string.lower(inst.Name or "")
+    end
+
+    local function textHasAny(lowerText, keywords)
+        if not keywords or #keywords == 0 then return false end
+        for _, kw in ipairs(keywords) do
+            if string.find(lowerText, kw, 1, true) then
+                return true
+            end
+        end
+        return false
+    end
+
+    local function isInteractableEnabled(inst)
+        if not inst or not inst.Parent then return false end
+        if inst:IsA("ProximityPrompt") then
+            return inst.Enabled == true
+        elseif inst:IsA("ClickDetector") then
+            return inst.MaxActivationDistance > 0
+        end
+        return false
+    end
+
+    local function getInteractAnchorAndCF(inst)
+        if not inst or not inst.Parent then return nil, nil end
+        local parent = inst.Parent
+        if parent:IsA("Attachment") and parent.Parent then
+            parent = parent.Parent
+        end
+        local cf = getTargetCFrame(inst) or getTargetCFrame(parent)
+        return parent, cf
+    end
+
+    local function makeExcludeRayParams(extraList)
+        local character = getCharacterParts()
+        local filter = {}
+        if character then table.insert(filter, character) end
+        if extraList then
+            for _, inst in ipairs(extraList) do
+                if inst then table.insert(filter, inst) end
+            end
+        end
+        local rp = RaycastParams.new()
+        rp.FilterType = Enum.RaycastFilterType.Exclude
+        rp.FilterDescendantsInstances = filter
+        rp.IgnoreWater = true
+        return rp
+    end
+
+    local function getNearbyPartsSafe(centerPos, radius)
+        local character = getCharacterParts()
+        local op = OverlapParams.new()
+        op.FilterType = Enum.RaycastFilterType.Exclude
+        op.FilterDescendantsInstances = character and { character } or {}
+        local ok, parts = pcall(function()
+            return Workspace:GetPartBoundsInRadius(centerPos, radius, op)
+        end)
+        return (ok and parts) and parts or {}
+    end
+
+    -- ==========================================
+    -- COOLDOWN AI: ÖĞRENME BELLEĞİ (PEKİŞTİRMELİ)
+    -- ==========================================
+    local function getStageMemory(stageKey)
+        State.CooldownMemory.LearnedStages = State.CooldownMemory.LearnedStages or {}
+        if not State.CooldownMemory.LearnedStages[stageKey] then
+            State.CooldownMemory.LearnedStages[stageKey] = {}
+        end
+        return State.CooldownMemory.LearnedStages[stageKey]
+    end
+
+    local function recordStageSpotOutcome(stageKey, standPos, targetPos, success)
+        if not stageKey or not standPos then return end
+        local list = getStageMemory(stageKey)
+        local offset = targetPos and (standPos - targetPos) or nil
+        local facing = targetPos and flatDir(targetPos - standPos) or nil
+        local now = os.time()
+
+        local matched = nil
+        for _, item in ipairs(list) do
+            local distPos = item.StandPos and (item.StandPos - standPos).Magnitude or math.huge
+            local distOff = (item.StandOffset and offset) and (item.StandOffset - offset).Magnitude or math.huge
+            if distPos <= CD_CONFIG.SpotMergeDist or distOff <= CD_CONFIG.SpotMergeDist then
+                matched = item
+                break
+            end
+        end
+
+        if matched then
+            if success then
+                matched.Success = (matched.Success or 0) + 1
+                matched.Confidence = math.clamp((matched.Confidence or 0.5) + 0.22, 0.05, 1.0)
+                matched.StandPos = matched.StandPos and matched.StandPos:Lerp(standPos, 0.45) or standPos
+                if offset then
+                    matched.StandOffset = matched.StandOffset and matched.StandOffset:Lerp(offset, 0.45) or offset
+                end
+                if facing then matched.FacingDir = facing end
+            else
+                matched.Fail = (matched.Fail or 0) + 1
+                matched.Confidence = math.clamp((matched.Confidence or 0.5) - 0.28, 0.05, 1.0)
+            end
+            matched.UpdatedAt = now
+        else
+            table.insert(list, {
+                StandPos = standPos,
+                StandOffset = offset,
+                FacingDir = facing,
+                Confidence = success and 0.78 or 0.18,
+                Success = success and 1 or 0,
+                Fail = success and 0 or 1,
+                UpdatedAt = now,
+            })
+        end
+
+        table.sort(list, function(a, b)
+            return (a.Confidence or 0) > (b.Confidence or 0)
+        end)
+
+        while #list > CD_CONFIG.MaxLearnedPerStage do
+            table.remove(list)
+        end
+
+        if success then
+            DetectiveAI.RequestSave()
+            updateAITelemetry()
+        end
+    end
+
+    local function getLearnedBiasForPoint(stageKey, standPos, targetPos)
+        local list = getStageMemory(stageKey)
+        local bias = 0
+        for _, item in ipairs(list) do
+            local dPos = item.StandPos and (item.StandPos - standPos).Magnitude or math.huge
+            local dOff = (item.StandOffset and targetPos) and ((targetPos + item.StandOffset) - standPos).Magnitude or math.huge
+            local d = math.min(dPos, dOff)
+            if d <= 3.6 then
+                local proximity = 1 - (d / 3.6)
+                local confDelta = (item.Confidence or 0.5) - 0.45
+                bias += confDelta * 55 * proximity
+            end
+        end
+        return math.clamp(bias, -45, 55)
+    end
+
+    -- ==========================================
+    -- COOLDOWN AI: 360° ÇEVRE ALGILAMA & GÜVENLİ DURUŞ SEÇİCİ
+    -- ==========================================
+    local function isBodySpaceClear(standPos)
+        local character = getCharacterParts()
+        local op = OverlapParams.new()
+        op.FilterType = Enum.RaycastFilterType.Exclude
+        op.FilterDescendantsInstances = character and { character } or {}
+
+        local boxCF = CFrame.new(standPos + Vector3.new(0, 0.5, 0))
+        local ok, parts = pcall(function()
+            return Workspace:GetPartBoundsInBox(boxCF, Vector3.new(2.0, 3.4, 2.0), op)
+        end)
+        if not ok or not parts then return true end
+
+        for _, p in ipairs(parts) do
+            if p and p.Parent and p.CanCollide and p.Transparency < 0.92 and not isPlayerCharacterDescendant(p) then
+                return false
+            end
+        end
+        return true
+    end
+
+    local function evaluateStandCandidate(stageKey, rawPos, targetPos, targetObj, playerOriginPos)
+        local rayParams = makeExcludeRayParams(nil)
+
+        -- 1) Zemin doğrulaması (boşluğa veya harita dışına gitmeyi önler)
+        local floorHit = Workspace:Raycast(rawPos + Vector3.new(0, 3.0, 0), Vector3.new(0, -9.5, 0), rayParams)
+        if not floorHit then
+            return nil
+        end
+
+        local standPos = Vector3.new(rawPos.X, floorHit.Position.Y + 3.0, rawPos.Z)
+
+        -- 2) Fiziksel sığma (duvar/kapı içi kontrolü)
+        local clearBody = isBodySpaceClear(standPos)
+        if not clearBody then
+            return nil
+        end
+
+        local score = 20
+
+        -- 3) Hedefe Görüş Hattı (LOS - arada duvar varsa elenir/cezalandırılır)
+        local eyePos = standPos + Vector3.new(0, 1.4, 0)
+        local toTarget = targetPos - eyePos
+        local losClear = false
+        if toTarget.Magnitude > 0.2 then
+            local losHit = Workspace:Raycast(eyePos, toTarget, rayParams)
+            if not losHit then
+                losClear = true
+            elseif targetObj and (losHit.Instance == targetObj or losHit.Instance:IsDescendantOf(targetObj)) then
+                losClear = true
+            elseif (losHit.Position - targetPos).Magnitude <= 1.8 then
+                losClear = true
+            end
+        else
+            losClear = true
+        end
+
+        if losClear then
+            score += 48
+        else
+            score -= 55
+        end
+
+        -- 4) Oyuncunun bulunduğu taraf avantajı (kapalı kapının arkasına atlamayı önler)
+        if playerOriginPos then
+            local fromOrigin = standPos - playerOriginPos
+            local origDist = fromOrigin.Magnitude
+            if origDist > 0.5 and origDist <= 28 then
+                local reachHit = Workspace:Raycast(playerOriginPos + Vector3.new(0, 1.0, 0), fromOrigin, rayParams)
+                if not reachHit then
+                    score += 24
+                else
+                    score -= 18
+                end
+            end
+            score -= math.min(origDist * 0.65, 16)
+        end
+
+        -- 5) İdeal etkileşim mesafesi (2.6 - 4.8 stud arası en kararlı alan)
+        local horizDist = Vector2.new(standPos.X - targetPos.X, standPos.Z - targetPos.Z).Magnitude
+        if horizDist >= 2.3 and horizDist <= 4.8 then
+            score += 14
+        elseif horizDist < 1.8 then
+            score -= 15
+        end
+
+        -- 6) Pekiştirmeli Öğrenme Hafızası Katkısı
+        score += getLearnedBiasForPoint(stageKey, standPos, targetPos)
+
+        return {
+            StandPos = standPos,
+            LookAt = targetPos,
+            Score = score,
+            LOSClear = losClear,
+        }
+    end
+
+    local function buildSmartStandPoints(stageKey, targetCF, targetObj, playerOriginPos)
+        if not targetCF then return {} end
+        local targetPos = targetCF.Position
+        local candidates = {}
+        local seen = {}
+
+        local function pushCandidate(rawPos, extraBonus)
+            for _, s in ipairs(seen) do
+                if (s - rawPos).Magnitude < 1.5 then return end
+            end
+            table.insert(seen, rawPos)
+
+            local eval = evaluateStandCandidate(stageKey, rawPos, targetPos, targetObj, playerOriginPos)
+            if eval then
+                eval.Score += (extraBonus or 0)
+                table.insert(candidates, eval)
+            end
+        end
+
+        -- Öncelik A: Bu aşama için AI'ın önceden öğrendiği yüksek güvenli noktalar
+        for _, mem in ipairs(getStageMemory(stageKey)) do
+            if (mem.Confidence or 0) >= 0.45 then
+                if mem.StandPos and (mem.StandPos - targetPos).Magnitude <= 14 then
+                    pushCandidate(mem.StandPos, 32 * mem.Confidence)
+                end
+                if mem.StandOffset then
+                    pushCandidate(targetPos + mem.StandOffset, 28 * mem.Confidence)
+                end
+            end
+        end
+
+        -- Öncelik B: Nesnenin kendi ön/arka/yan normalleri
+        local baseDirs = {
+            flatDir(targetCF.LookVector),
+            flatDir(-targetCF.LookVector),
+            flatDir(targetCF.RightVector),
+            flatDir(-targetCF.RightVector),
+        }
+        for _, d in ipairs(baseDirs) do
+            for _, r in ipairs(CD_CONFIG.StandRings) do
+                pushCandidate(targetPos + (d * r), 4)
+            end
+        end
+
+        -- Öncelik C: 360° tam çevre taraması
+        local angleStep = (math.pi * 2) / CD_CONFIG.StandAngles
+        for _, r in ipairs(CD_CONFIG.StandRings) do
+            for i = 0, CD_CONFIG.StandAngles - 1 do
+                local ang = i * angleStep
+                local dir = Vector3.new(math.cos(ang), 0, math.sin(ang))
+                pushCandidate(targetPos + (dir * r), 0)
+            end
+        end
+
+        table.sort(candidates, function(a, b)
+            return a.Score > b.Score
+        end)
+
+        return candidates
+    end
+
+    -- Cooldown hareketi: hedef duruş noktasına gider, nesneye döner, etkileşim için çarpışmayı açar
+    local function cdMoveAndFace(standPos, lookAtPos, token)
+        if not standPos or not isTokenAlive(token) then return false end
+        local _, rootPart, humanoid = getCharacterParts()
+        if not rootPart or not rootPart.Parent then return false end
+
+        local goalCF = lookAtPos and getSafeLookCFrame(standPos, lookAtPos) or CFrame.new(standPos)
+        local dist = (rootPart.Position - standPos).Magnitude
+
+        unseatCharacter(humanoid)
+        requestStreamAt(standPos)
+
+        RuntimeCache.ActiveMoveToken += 1
+        State.IsMovingOrInteracting = true
+
+        if CONFIG.MovementMode == "Teleport" or dist <= 2.4 then
+            pcall(function()
+                rootPart.CFrame = goalCF
+                rootPart.AssemblyLinearVelocity = Vector3.zero
+            end)
+            State.IsMovingOrInteracting = false
+            restoreCharacterCollision()
+            return isTokenAlive(token)
+        end
+
+        local speed = tonumber(CONFIG.TweenSpeed) or tonumber(CONFIG.MoveSpeed) or CD_CONFIG.DefaultMoveSpeed
+        if speed < 12 then speed = CD_CONFIG.DefaultMoveSpeed end
+        local duration = math.clamp(dist / speed, 0.14, 8.0)
+
+        if activeCooldownTween then
+            pcall(function() activeCooldownTween:Cancel() end)
+            activeCooldownTween = nil
+        end
+
+        local tweenDone = false
+        local tween = TweenService:Create(
+            rootPart,
+            TweenInfo.new(duration, Enum.EasingStyle.Linear),
+            { CFrame = goalCF }
+        )
+        activeCooldownTween = tween
+        State.ActiveTween = tween
+
+        local doneConn = trackTempConn(tween.Completed:Connect(function()
+            tweenDone = true
+        end))
+
+        tween:Play()
+
+        local deadline = os.clock() + duration + 0.65
+        while not tweenDone and os.clock() < deadline do
+            if not isTokenAlive(token) or not rootPart.Parent then
+                pcall(function() tween:Cancel() end)
+                break
+            end
+            task.wait(0.05)
+        end
+
+        pcall(function() doneConn:Disconnect() end)
+        if activeCooldownTween == tween then activeCooldownTween = nil end
+        if State.ActiveTween == tween then State.ActiveTween = nil end
+
+        State.IsMovingOrInteracting = false
+        restoreCharacterCollision()
+
+        if isTokenAlive(token) and rootPart.Parent then
+            pcall(function()
+                rootPart.CFrame = goalCF
+                rootPart.AssemblyLinearVelocity = Vector3.zero
+            end)
+            return true
+        end
+        return false
+    end
+
+    local function findActivePromptNear(centerPos, radius, includeKeywords, excludeKeywords)
+        local checked = {}
+        local inspectedModels = {}
+        local best = nil
+        local bestDist = math.huge
+
+        local function inspectInteractive(inst)
+            if not inst or checked[inst] or not inst.Parent then return end
+            checked[inst] = true
+            if not (inst:IsA("ProximityPrompt") or inst:IsA("ClickDetector")) then return end
+            if not isInteractableEnabled(inst) then return end
+            if isPlayerCharacterDescendant(inst) then return end
+
+            local lowerTxt = getPromptTextLower(inst)
+            if excludeKeywords and textHasAny(lowerTxt, excludeKeywords) then return end
+            if not textHasAny(lowerTxt, includeKeywords) then return end
+
+            local anchor, cf = getInteractAnchorAndCF(inst)
+            if not cf then return end
+
+            local dist = (cf.Position - centerPos).Magnitude
+            if dist <= radius and dist < bestDist then
+                bestDist = dist
+                best = {
+                    Interact = inst,
+                    Anchor = anchor,
+                    CFrame = cf,
+                    Distance = dist,
+                    Text = lowerTxt,
+                }
+            end
+        end
+
+        for _, part in ipairs(getNearbyPartsSafe(centerPos, radius)) do
+            if part and part.Parent and not isPlayerCharacterDescendant(part) then
+                collectPartInteractives(part, inspectInteractive)
+                local model = part:FindFirstAncestorOfClass("Model")
+                if model and model ~= Workspace and not inspectedModels[model] then
+                    inspectedModels[model] = true
+                    local ok, extSize = pcall(function() return model:GetExtentsSize() end)
+                    if ok and extSize and extSize.Magnitude <= 35 then
+                        for _, desc in ipairs(model:GetDescendants()) do
+                            if desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector") then
+                                inspectInteractive(desc)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        for inst in pairs(State.AI.InteractiveRegistry) do
+            if inst and inst.Parent then
+                inspectInteractive(inst)
+            end
+        end
+
+        return best
+    end
+
+    local function waitForPromptToAppear(includeKeywords, excludeKeywords, timeoutSec, token)
+        local _, rootPart = getCharacterParts()
+        if not rootPart or not isTokenAlive(token) then return nil end
+
+        local instantHit = findActivePromptNear(rootPart.Position, CD_CONFIG.PromptDetectRadius, includeKeywords, excludeKeywords)
+        if instantHit then return instantHit end
+
+        local newlyAdded = nil
+        local conn = trackTempConn(Workspace.DescendantAdded:Connect(function(desc)
+            if newlyAdded or not isTokenAlive(token) then return end
+            if not (desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector")) then return end
+            task.defer(function()
+                if newlyAdded or not isTokenAlive(token) or not desc.Parent or not isInteractableEnabled(desc) then return end
+                local _, rp = getCharacterParts()
+                if not rp then return end
+                local lowerTxt = getPromptTextLower(desc)
+                if excludeKeywords and textHasAny(lowerTxt, excludeKeywords) then return end
+                if not textHasAny(lowerTxt, includeKeywords) then return end
+                local anchor, cf = getInteractAnchorAndCF(desc)
+                if cf and (cf.Position - rp.Position).Magnitude <= CD_CONFIG.PromptDetectRadius then
+                    newlyAdded = {
+                        Interact = desc,
+                        Anchor = anchor,
+                        CFrame = cf,
+                        Distance = (cf.Position - rp.Position).Magnitude,
+                        Text = lowerTxt,
+                    }
+                end
+            end)
+        end))
+
+        local deadline = os.clock() + timeoutSec
+        local found = nil
+        while os.clock() < deadline do
+            if not isTokenAlive(token) then break end
+            if newlyAdded and newlyAdded.Interact and newlyAdded.Interact.Parent then
+                found = newlyAdded
+                break
+            end
+            local _, rp = getCharacterParts()
+            if not rp then break end
+            found = findActivePromptNear(rp.Position, CD_CONFIG.PromptDetectRadius, includeKeywords, excludeKeywords)
+            if found then break end
+            task.wait(0.06)
+        end
+
+        pcall(function() conn:Disconnect() end)
+        return found
+    end
+
+    local function collectProbeTargets(centerPos, radius, nameKeywords)
+        local nearbyParts = getNearbyPartsSafe(centerPos, radius)
+        local targets = {}
+
+        local function tryPush(part, priority)
+            local pos = part.Position
+            for _, existing in ipairs(targets) do
+                if (existing.CF.Position - pos).Magnitude < 4.5 then
+                    if priority > existing.Priority then
+                        existing.Priority = priority
+                        existing.CF = part.CFrame
+                        existing.Obj = part
+                    end
+                    return
+                end
+            end
+            table.insert(targets, {
+                CF = part.CFrame,
+                Obj = part,
+                Priority = priority,
+                Dist = (pos - centerPos).Magnitude,
+            })
+        end
+
+        for _, part in ipairs(nearbyParts) do
+            if part and part.Parent and not isPlayerCharacterDescendant(part) then
+                local sizeMag = part.Size.Magnitude
+                if sizeMag <= 24 then
+                    local combined = string.lower(part.Name .. " " .. (part.Parent and part.Parent.Name or ""))
+                    if textHasAny(combined, nameKeywords) then
+                        tryPush(part, sizeMag <= 6 and 3 or 2)
+                    elseif sizeMag <= 4.0 and (part:FindFirstChildWhichIsA("ProximityPrompt", true)
+                        or part:FindFirstChildWhichIsA("ClickDetector", true)
+                        or part:FindFirstChildWhichIsA("SurfaceGui", true)
+                        or part:FindFirstChildWhichIsA("BillboardGui", true)) then
+                        tryPush(part, 2)
+                    end
+                end
+            end
+        end
+
+        table.sort(targets, function(a, b)
+            if a.Priority ~= b.Priority then return a.Priority > b.Priority end
+            return a.Dist < b.Dist
+        end)
+
+        return targets
+    end
+
+    local function findDormsElevatorAnchor(token)
+        if State.CooldownMemory.DormsDoorCF then
+            return State.CooldownMemory.DormsDoorCF, nil
+        end
+
+        local _, rootPart = getCharacterParts()
+        local playerPos = rootPart and rootPart.Position or Vector3.zero
+        local dormsPositions = {}
+        local elevatorCandidates = {}
+        local descendants = Workspace:GetDescendants()
+
+        for i = 1, #descendants do
+            if i % 450 == 0 then
+                if not isTokenAlive(token) then return nil, nil end
+                task.wait()
+            end
+            local obj = descendants[i]
+            if obj and obj.Parent and (obj:IsA("Model") or obj:IsA("BasePart")) then
+                local lowerName = string.lower(obj.Name)
+                if textHasAny(lowerName, CD_CONFIG.MapElevatorKeywords) then
+                    local cf = getTargetCFrame(obj)
+                    if cf then
+                        table.insert(elevatorCandidates, { CF = cf, Obj = obj })
+                    end
+                elseif textHasAny(lowerName, CD_CONFIG.MapDormsKeywords) then
+                    local cf = getTargetCFrame(obj)
+                    if cf then
+                        table.insert(dormsPositions, cf.Position)
+                    end
+                end
+            end
+        end
+
+        if not isTokenAlive(token) then return nil, nil end
+
+        if #elevatorCandidates > 0 then
+            local best = nil
+            local bestMetric = math.huge
+            for _, cand in ipairs(elevatorCandidates) do
+                local metric = (cand.CF.Position - playerPos).Magnitude
+                if #dormsPositions > 0 then
+                    local minDormDist = math.huge
+                    for _, dPos in ipairs(dormsPositions) do
+                        local d = (cand.CF.Position - dPos).Magnitude
+                        if d < minDormDist then minDormDist = d end
+                    end
+                    metric = minDormDist
+                end
+                if metric < bestMetric then
+                    bestMetric = metric
+                    best = cand
+                end
+            end
+            if best then
+                return best.CF, best.Obj
+            end
+        end
+
+        if #dormsPositions > 0 then
+            local bestPos = dormsPositions[1]
+            local bestDist = (bestPos - playerPos).Magnitude
+            for i = 2, #dormsPositions do
+                local d = (dormsPositions[i] - playerPos).Magnitude
+                if d < bestDist then
+                    bestDist = d
+                    bestPos = dormsPositions[i]
+                end
+            end
+            return CFrame.new(bestPos), nil
+        end
+
+        return nil, nil
+    end
+
+    -- AI Destekli Yaklaşma ve Etkileşim Yakalama (Doğru Açı + Öğrenme)
+    local function acquirePromptWithSpatialAI(stageKey, stepText, includeKeywords, excludeKeywords, preferredCF, preferredObj, probeKeywords, token)
+        if not isTokenAlive(token) then return nil end
+
+        -- 0) Halihazırda görünürse direkt yakala ve mevcut duruşu öğren
+        local found = waitForPromptToAppear(includeKeywords, excludeKeywords, 0.35, token)
+        if found then
+            local _, rp = getCharacterParts()
+            if rp then
+                recordStageSpotOutcome(stageKey, rp.Position, found.CFrame.Position, true)
+            end
+            return found
+        end
+
+        local _, rootPart = getCharacterParts()
+        if not rootPart or not isTokenAlive(token) then return nil end
+        local originPos = rootPart.Position
+
+        -- 1) Tercih edilen hedef etrafında AI ile en iyi duruş açılarını dene
+        if preferredCF then
+            local spots = buildSmartStandPoints(stageKey, preferredCF, preferredObj, originPos)
+            local maxTries = math.min(#spots, 4)
+
+            if maxTries == 0 then
+                -- Çok dar alan: hafif yüksek güvenli geri dönüş
+                table.insert(spots, { StandPos = preferredCF.Position + Vector3.new(0, 1.5, 0), LookAt = preferredCF.Position })
+                maxTries = 1
+            end
+
+            for i = 1, maxTries do
+                if not isTokenAlive(token) then return nil end
+                local spot = spots[i]
+                updateUIStatus(string.format("%s (AI açı %d/%d)", stepText, i, maxTries))
+                if not cdMoveAndFace(spot.StandPos, spot.LookAt, token) then return nil end
+
+                local waitDur = (i == 1) and CD_CONFIG.PromptAppearTimeout or CD_CONFIG.SpotWaitSeconds
+                found = waitForPromptToAppear(includeKeywords, excludeKeywords, waitDur, token)
+                if found then
+                    recordStageSpotOutcome(stageKey, spot.StandPos, found.CFrame.Position, true)
+                    return found
+                else
+                    recordStageSpotOutcome(stageKey, spot.StandPos, preferredCF.Position, false)
+                end
+            end
+        end
+
+        -- 2) Yakındaki kapı/panel parçalarını AI gözüyle tarayarak doğru taraftan yaklaş
+        local _, curRP = getCharacterParts()
+        if not curRP or not isTokenAlive(token) then return nil end
+        local searchCenter = preferredCF and preferredCF.Position or curRP.Position
+        local probeTargets = collectProbeTargets(searchCenter, CD_CONFIG.LocalProbeRadius, probeKeywords)
+        local maxProbes = math.min(#probeTargets, 5)
+
+        for pIdx = 1, maxProbes do
+            if not isTokenAlive(token) then return nil end
+            local target = probeTargets[pIdx]
+            local spots = buildSmartStandPoints(stageKey, target.CF, target.Obj, curRP.Position)
+            local triesForProbe = math.min(#spots, 2)
+
+            for sIdx = 1, triesForProbe do
+                if not isTokenAlive(token) then return nil end
+                local spot = spots[sIdx]
+                updateUIStatus(string.format("%s (AI tarama %d/%d)", stepText, pIdx, maxProbes))
+                if not cdMoveAndFace(spot.StandPos, spot.LookAt, token) then return nil end
+
+                found = waitForPromptToAppear(includeKeywords, excludeKeywords, CD_CONFIG.SpotWaitSeconds, token)
+                if found then
+                    recordStageSpotOutcome(stageKey, spot.StandPos, found.CFrame.Position, true)
+                    return found
+                else
+                    recordStageSpotOutcome(stageKey, spot.StandPos, target.CF.Position, false)
+                end
+            end
+        end
+
+        return nil
+    end
+
+    local function triggerElevatorInteract(stageKey, entry, token)
+        if not entry or not entry.Interact or not entry.Interact.Parent or not isTokenAlive(token) then
+            return false
+        end
+
+        local _, rootPart = getCharacterParts()
+        if not rootPart then return false end
+
+        local interact = entry.Interact
+        local cf = getTargetCFrame(interact) or entry.CFrame
+
+        -- Çok uzaktaysa doğrudan içine dalmak yerine AI'ın seçtiği en iyi LOS noktasına git
+        if cf and (rootPart.Position - cf.Position).Magnitude > 6.5 then
+            local spots = buildSmartStandPoints(stageKey, cf, entry.Anchor, rootPart.Position)
+            local standPos = (#spots > 0) and spots[1].StandPos or (cf.Position + Vector3.new(0, 1.2, 0))
+            if not cdMoveAndFace(standPos, cf.Position, token) then return false end
+            if not waitInterruptible(0.15, token) then return false end
+        elseif cf then
+            pcall(function()
+                rootPart.CFrame = getSafeLookCFrame(rootPart.Position, cf.Position)
+            end)
+        end
+
+        if interact:IsA("ProximityPrompt") then
+            local origLOS, origMaxDist
+            pcall(function()
+                origLOS = interact.RequiresLineOfSight
+                origMaxDist = interact.MaxActivationDistance
+                interact.RequiresLineOfSight = false
+                interact.MaxActivationDistance = math.max(origMaxDist, 16)
+            end)
+
+            local triggered = false
+            local localConns = {}
+            pcall(function()
+                table.insert(localConns, trackTempConn(interact.Triggered:Connect(function(plr)
+                    if not LocalPlayer or plr == LocalPlayer then triggered = true end
+                end)))
+                table.insert(localConns, trackTempConn(interact:GetPropertyChangedSignal("Enabled"):Connect(function()
+                    if not interact.Enabled then triggered = true end
+                end)))
+                table.insert(localConns, trackTempConn(interact.AncestryChanged:Connect(function(_, newParent)
+                    if not newParent then triggered = true end
+                end)))
+            end)
+
+            local holdDur = interact.HoldDuration or 0
+            if typeof(fireproximityprompt) == "function" then
+                pcall(fireproximityprompt, interact)
+                waitInterruptible(0.25, token)
+            end
+
+            if not triggered and interact.Parent and interact.Enabled and isTokenAlive(token) then
+                pcall(function() interact:InputHoldBegin() end)
+                waitInterruptible(math.max(holdDur + 0.18, 0.22), token)
+                pcall(function() interact:InputHoldEnd() end)
+                waitInterruptible(0.2, token)
+            end
+
+            for _, c in ipairs(localConns) do
+                pcall(function() c:Disconnect() end)
+            end
+
+            pcall(function()
+                if interact and interact.Parent and origLOS ~= nil then
+                    interact.RequiresLineOfSight = origLOS
+                    interact.MaxActivationDistance = origMaxDist
+                end
+            end)
+
+            return true
+        elseif interact:IsA("ClickDetector") then
+            if typeof(fireclickdetector) == "function" then
+                pcall(fireclickdetector, interact)
+            end
+            waitInterruptible(0.25, token)
+            return true
+        end
+
+        return false
+    end
+
+    -- 16 Yönlü Geniş Kapı Koridoru + Zemin Algılayıcı
+    local function findWidestOpenDoorwayDirection(originPos, preferredDir)
+        local rayParams = makeExcludeRayParams(nil)
+        local rayOrigin = originPos + Vector3.new(0, 0.6, 0)
+        local rayCount = 16
+        local step = (math.pi * 2) / rayCount
+        local clearances = {}
+        local dirs = {}
+
+        for i = 1, rayCount do
+            local ang = (i - 1) * step
+            local d = Vector3.new(math.cos(ang), 0, math.sin(ang))
+            dirs[i] = d
+            local hit = Workspace:Raycast(rayOrigin, d * 24, rayParams)
+            local dist = hit and hit.Distance or 24
+
+            -- Önünde zemin var mı kontrol et
+            local aheadPos = originPos + (d * math.min(dist * 0.6, 7))
+            local floorCheck = Workspace:Raycast(aheadPos + Vector3.new(0, 2.5, 0), Vector3.new(0, -8, 0), rayParams)
+            if not floorCheck then
+                dist *= 0.25
+            end
+            clearances[i] = dist
+        end
+
+        local bestScore = -math.huge
+        local bestDir = preferredDir and flatDir(preferredDir) or Vector3.new(0, 0, -1)
+        local prefUnit = preferredDir and flatDir(preferredDir) or nil
+
+        for i = 1, rayCount do
+            local prevIdx = (i == 1) and rayCount or (i - 1)
+            local nextIdx = (i == rayCount) and 1 or (i + 1)
+            -- Komşu ışınlarla birlikte koridor genişliği skoru (kapı kenarına takılmayı engeller)
+            local corridorScore = (clearances[i] * 0.55) + (math.min(clearances[prevIdx], clearances[nextIdx]) * 0.45)
+            if prefUnit then
+                corridorScore += math.max(0, dirs[i]:Dot(prefUnit)) * 3.5
+            end
+            if corridorScore > bestScore then
+                bestScore = corridorScore
+                bestDir = dirs[i]
+            end
+        end
+
+        return bestDir
+    end
+
+    local function stepForwardSmooth(direction, distance, token)
+        local _, rootPart, humanoid = getCharacterParts()
+        if not rootPart or not isTokenAlive(token) then return nil end
+
+        local dir = flatDir(direction, rootPart.CFrame.LookVector)
+        local startPos = rootPart.Position
+        local goalPos = startPos + (dir * distance)
+
+        State.IsMovingOrInteracting = false
+        restoreCharacterCollision()
+
+        if humanoid and humanoid.Health > 0 then
+            humanoid:MoveTo(goalPos)
+            local deadline = os.clock() + 2.4
+            while os.clock() < deadline do
+                if not isTokenAlive(token) then
+                    pcall(function() humanoid:MoveTo(rootPart.Position) end)
+                    return nil
+                end
+                if not rootPart.Parent or humanoid.Health <= 0 then break end
+                local flatRem = Vector2.new(goalPos.X - rootPart.Position.X, goalPos.Z - rootPart.Position.Z).Magnitude
+                if flatRem <= 2.2 then break end
+                task.wait(0.06)
+            end
+        end
+
+        if isTokenAlive(token) and rootPart.Parent then
+            local moved = (rootPart.Position - startPos).Magnitude
+            if moved < (distance * 0.45) then
+                cdMoveAndFace(goalPos + Vector3.new(0, 0.5, 0), goalPos + (dir * 2), token)
+            end
+            return rootPart.Position
+        end
+        return nil
+    end
+
+    local function waitForElevatorRideAndAutoOpen(startPos, token)
+        local deadline = os.clock() + CD_CONFIG.ElevatorRideMaxWait
+        local teleported = false
+
+        while os.clock() < deadline do
+            if not isTokenAlive(token) then return false end
+            local _, rootPart = getCharacterParts()
+            if not rootPart then return false end
+            if (rootPart.Position - startPos).Magnitude > 10 then
+                teleported = true
+                break
+            end
+            task.wait(0.08)
+        end
+
+        if teleported then
+            local stableSince = os.clock()
+            local _, rp = getCharacterParts()
+            local lastPos = rp and rp.Position or startPos
+            while (os.clock() - stableSince) < 0.45 do
+                if not isTokenAlive(token) then return false end
+                local _, curRp = getCharacterParts()
+                if not curRp then return false end
+                if (curRp.Position - lastPos).Magnitude > 0.35 then
+                    stableSince = os.clock()
+                    lastPos = curRp.Position
+                end
+                task.wait(0.06)
+            end
+            return waitInterruptible(CD_CONFIG.ElevatorPostMoveDoorWait, token)
+        end
+
+        return waitInterruptible(CD_CONFIG.ElevatorStaticDoorWait, token)
+    end
+
+    function State.CooldownEngine.ResetLearnedMemory()
+        State.CooldownMemory.LearnedStages = {}
+        State.CooldownMemory.ElevatorPanelOffset = nil
+        DetectiveAI.RequestSave()
+        updateAITelemetry()
+        updateUIStatus("Asansör AI öğrenim hafızası sıfırlandı.")
+    end
+
+    function State.CooldownEngine.SaveCurrentElevatorPoint()
+        local _, rootPart = getCharacterParts()
+        if not rootPart then
+            updateUIStatus("Karakter hazır değil, asansör kaydedilemedi.")
+            return false
+        end
+
+        State.CooldownMemory.DormsDoorCF = rootPart.CFrame
+        State.CooldownMemory.DormsEntryDir = flatDir(rootPart.CFrame.LookVector)
+        State.CooldownMemory.ElevatorPanelOffset = nil
+        recordStageSpotOutcome("DormsDoor", rootPart.Position, rootPart.Position + (State.CooldownMemory.DormsEntryDir * 3.2), true)
+        updateUIStatus("Dorms asansör noktası AI hafızasına kaydedildi!")
+        return true
+    end
+
+    function State.CooldownEngine.Stop(reasonText)
+        State.CooldownToken = (State.CooldownToken or 0) + 1
+        State.CooldownRefreshing = false
+        State.IsMovingOrInteracting = false
+        setCooldownButtonUI(false)
+
+        if reasonText then
+            updateUIStatus(reasonText)
+        end
+
+        if activeCooldownTween then
+            pcall(function() activeCooldownTween:Cancel() end)
+            activeCooldownTween = nil
+        end
+        if State.ActiveTween then
+            pcall(function() State.ActiveTween:Cancel() end)
+            State.ActiveTween = nil
+        end
+
+        clearTempConns()
+
+        local _, rootPart, humanoid = getCharacterParts()
+        if humanoid and rootPart and rootPart.Parent then
+            pcall(function() humanoid:MoveTo(rootPart.Position) end)
+        end
+
+        restoreCharacterCollision()
+
+        local threadToCancel = State.CooldownThread
+        State.CooldownThread = nil
+        if threadToCancel and threadToCancel ~= coroutine.running() then
+            pcall(task.cancel, threadToCancel)
+        end
+    end
+
+    function State.CooldownEngine.Start()
+        local now = os.clock()
+        if (now - lastBtnClickAt) < 0.28 then return end
+        lastBtnClickAt = now
+
+        if State.CooldownRefreshing then
+            State.CooldownEngine.Stop("Cooldown tazeleme durduruldu.")
+            return
+        end
+
+        -- Ana devriyeyi temiz kapat (hata zincirini engeller)
+        if State.PatrolEngine and State.PatrolEngine.Stop then
+            State.PatrolEngine.Stop(nil)
+        end
+
+        State.CooldownToken = (State.CooldownToken or 0) + 1
+        local myToken = State.CooldownToken
+        State.CooldownRefreshing = true
+        setCooldownButtonUI(true)
+        updateUIStatus("Cooldown AI [1/6]: Çevre taranıyor...")
+
+        State.CooldownThread = task.spawn(function()
+            local ok, err = pcall(function()
+                local _, rootPart = getCharacterParts()
+                if not rootPart then
+                    State.CooldownEngine.Stop("Karakter bulunamadı, işlem iptal edildi.")
+                    return
+                end
+
+                -- 1) DORMS KAPISINA AI İLE DOĞRU AÇIDAN YAKLAŞ -> OPEN DOOR
+                local dormsAnchorCF, dormsAnchorObj = findDormsElevatorAnchor(myToken)
+                if not isTokenAlive(myToken) then return end
+
+                if dormsAnchorCF and (rootPart.Position - dormsAnchorCF.Position).Magnitude > 20 then
+                    updateUIStatus("Cooldown AI [1/6]: Asansör bölgesine gidiliyor...")
+                    local approachSpots = buildSmartStandPoints("DormsDoor", dormsAnchorCF, dormsAnchorObj, rootPart.Position)
+                    local destPos = (#approachSpots > 0) and approachSpots[1].StandPos or (dormsAnchorCF.Position + Vector3.new(0, 1.5, 0))
+                    if not cdMoveAndFace(destPos, dormsAnchorCF.Position, myToken) then return end
+                    if not waitInterruptible(0.2, myToken) then return end
+                end
+
+                local dormsDoorPrompt = acquirePromptWithSpatialAI(
+                    "DormsDoor",
+                    "Cooldown AI [1/6]: Open Door",
+                    CD_CONFIG.DoorOpenKeywords,
+                    CD_CONFIG.DoorRejectKeywords,
+                    dormsAnchorCF,
+                    dormsAnchorObj,
+                    CD_CONFIG.DoorProbeKeywords,
+                    myToken
+                )
+                if not isTokenAlive(myToken) then return end
+
+                local dormsDoorPos = nil
+                if dormsDoorPrompt then
+                    dormsDoorPos = dormsDoorPrompt.CFrame.Position
+                    State.CooldownMemory.DormsDoorCF = dormsDoorPrompt.CFrame
+                    updateUIStatus("Cooldown AI [1/6]: Kapı açılıyor...")
+                    triggerElevatorInteract("DormsDoor", dormsDoorPrompt, myToken)
+                    if not waitInterruptible(CD_CONFIG.DoorOpenWait, myToken) then return end
+                else
+                    local alreadyLobby = waitForPromptToAppear(CD_CONFIG.LobbyKeywords, nil, 0.5, myToken)
+                    if not alreadyLobby then
+                        State.CooldownEngine.Stop("Open Door bulunamadı! Kapıda 'Asansör Kaydet'e basın.")
+                        return
+                    end
+                    dormsDoorPos = rootPart.Position
+                end
+
+                -- 2) ASANSÖR İÇİNE GİR -> LOBBY ETKİLEŞİMİ
+                updateUIStatus("Cooldown AI [2/6]: Kabine giriliyor (Lobby)...")
+                local _, rp2 = getCharacterParts()
+                if not rp2 or not isTokenAlive(myToken) then return end
+
+                local entryDir = State.CooldownMemory.DormsEntryDir
+                    or findWidestOpenDoorwayDirection(rp2.Position, dormsDoorPos and flatDir(dormsDoorPos - rp2.Position) or rp2.CFrame.LookVector)
+                local cabinGuessCF
+                if State.CooldownMemory.ElevatorPanelOffset and dormsDoorPos then
+                    cabinGuessCF = CFrame.new(dormsDoorPos + State.CooldownMemory.ElevatorPanelOffset)
+                else
+                    cabinGuessCF = CFrame.new((dormsDoorPos or rp2.Position) + (entryDir * 6.5))
+                end
+
+                local lobbyPrompt = acquirePromptWithSpatialAI(
+                    "LobbyPanel",
+                    "Cooldown AI [2/6]: Lobby paneli",
+                    CD_CONFIG.LobbyKeywords,
+                    nil,
+                    cabinGuessCF,
+                    nil,
+                    CD_CONFIG.PanelProbeKeywords,
+                    myToken
+                )
+                if not isTokenAlive(myToken) then return end
+
+                if not lobbyPrompt then
+                    State.CooldownEngine.Stop("Asansör içinde 'Lobby' etkileşimi bulunamadı.")
+                    return
+                end
+
+                if dormsDoorPos then
+                    State.CooldownMemory.ElevatorPanelOffset = lobbyPrompt.CFrame.Position - dormsDoorPos
+                    DetectiveAI.RequestSave()
+                end
+
+                local _, rpBeforeLobby = getCharacterParts()
+                local preLobbyPos = rpBeforeLobby and rpBeforeLobby.Position or lobbyPrompt.CFrame.Position
+
+                updateUIStatus("Cooldown AI [2/6]: Lobby seçildi, geçiş bekleniyor...")
+                triggerElevatorInteract("LobbyPanel", lobbyPrompt, myToken)
+                if not waitForElevatorRideAndAutoOpen(preLobbyPos, myToken) then return end
+
+                -- 3) LOBBY TARAFINDA AÇIK KORİDORDAN İLERİ GİT & 1 SN BEKLE
+                local _, rpLobbyInside = getCharacterParts()
+                if not rpLobbyInside or not isTokenAlive(myToken) then return end
+                local lobbyCabinPos = rpLobbyInside.Position
+                local lobbyExitDir = findWidestOpenDoorwayDirection(lobbyCabinPos, nil)
+
+                updateUIStatus("Cooldown AI [3/6]: Lobby'ye çıkılıyor...")
+                local lobbyOutsidePos = stepForwardSmooth(lobbyExitDir, CD_CONFIG.ForwardWalkDistance, myToken)
+                if not isTokenAlive(myToken) then return end
+
+                updateUIStatus("Cooldown AI [3/6]: 1 saniye bekleniyor...")
+                if not waitInterruptible(CD_CONFIG.LobbyWaitSeconds, myToken) then return end
+
+                -- 4) LOBBY TARAFINDAN GERİ DÖN -> OPEN DOOR
+                updateUIStatus("Cooldown AI [4/6]: Dönüş kapısına yaklaşılıyor...")
+                local returnDir = lobbyOutsidePos and flatDir(lobbyOutsidePos - lobbyCabinPos, lobbyExitDir) or lobbyExitDir
+                local returnDoorCF = getSafeLookCFrame(lobbyCabinPos + (returnDir * 4.5), lobbyCabinPos)
+
+                local lobbyReturnDoorPrompt = acquirePromptWithSpatialAI(
+                    "LobbyReturnDoor",
+                    "Cooldown AI [4/6]: Dönüş Open Door",
+                    CD_CONFIG.DoorOpenKeywords,
+                    CD_CONFIG.DoorRejectKeywords,
+                    returnDoorCF,
+                    nil,
+                    CD_CONFIG.DoorProbeKeywords,
+                    myToken
+                )
+                if not isTokenAlive(myToken) then return end
+
+                if lobbyReturnDoorPrompt then
+                    updateUIStatus("Cooldown AI [4/6]: Dönüş kapısı açılıyor...")
+                    triggerElevatorInteract("LobbyReturnDoor", lobbyReturnDoorPrompt, myToken)
+                    if not waitInterruptible(CD_CONFIG.DoorOpenWait, myToken) then return end
+                end
+
+                -- 5) ASANSÖR İÇİNE GİR -> FACILITY ETKİLEŞİMİ
+                updateUIStatus("Cooldown AI [5/6]: Kabine giriliyor (Facility)...")
+                local facilityPrompt = acquirePromptWithSpatialAI(
+                    "FacilityPanel",
+                    "Cooldown AI [5/6]: Facility paneli",
+                    CD_CONFIG.FacilityKeywords,
+                    nil,
+                    CFrame.new(lobbyCabinPos),
+                    nil,
+                    CD_CONFIG.PanelProbeKeywords,
+                    myToken
+                )
+                if not isTokenAlive(myToken) then return end
+
+                if not facilityPrompt then
+                    State.CooldownEngine.Stop("Asansör içinde 'Facility' etkileşimi bulunamadı.")
+                    return
+                end
+
+                local _, rpBeforeFacility = getCharacterParts()
+                local preFacilityPos = rpBeforeFacility and rpBeforeFacility.Position or facilityPrompt.CFrame.Position
+
+                updateUIStatus("Cooldown AI [5/6]: Facility seçildi, dönüş bekleniyor...")
+                triggerElevatorInteract("FacilityPanel", facilityPrompt, myToken)
+                if not waitForElevatorRideAndAutoOpen(preFacilityPos, myToken) then return end
+
+                -- 6) ESKİ KONUMDA AÇIK KORİDORDAN ÇIK & DURDUR
+                local _, rpBackInside = getCharacterParts()
+                if not rpBackInside or not isTokenAlive(myToken) then return end
+                local backExitDir = findWidestOpenDoorwayDirection(
+                    rpBackInside.Position,
+                    State.CooldownMemory.DormsEntryDir and (-State.CooldownMemory.DormsEntryDir) or nil
+                )
+
+                updateUIStatus("Cooldown AI [6/6]: Eski konuma çıkılıyor...")
+                stepForwardSmooth(backExitDir, CD_CONFIG.ForwardWalkDistance, myToken)
+                if not isTokenAlive(myToken) then return end
+
+                updateUIStatus("Cooldown AI [6/6]: Tamamlanıyor...")
+                if not waitInterruptible(CD_CONFIG.ReturnWaitSeconds, myToken) then return end
+
+                State.CooldownEngine.Stop("Cooldown AI ile başarıyla tazelendi.")
+            end)
+
+            if not ok then
+                warn("[CooldownTazele] Hata:", err)
+                State.CooldownEngine.Stop("Cooldown hatası: " .. tostring(err))
+            elseif isTokenAlive(myToken) then
+                State.CooldownEngine.Stop("Cooldown tazeleme tamamlandı.")
+            end
+        end)
+    end
+end
+
+-- ==========================================
+-- 7. PART 1: TEK GEÇİŞLİ ODA TARAMA & AI ÖĞRENME MOTORU
 -- ==========================================
 local function buildPatrolZones()
     if State.AI.IsBuildingZones then return end
@@ -2527,13 +4141,11 @@ local function buildPatrolZones()
             stat.Density = zone.Density
         end
 
-        -- Komşu odalar grafını güncelle (Spatial Diffusion)
         State.AI.ZoneGraphVersion = (State.AI.ZoneGraphVersion or 0) + 1
         DetectiveAI.RebuildZoneNeighbors()
-
         DetectiveAI.StartLiveWatcher()
 
-        local boatInfo = scanAndMemorizeBoatDeposit()
+        local boatInfo = safeScanAndMemorizeBoatDeposit()
         local boatTag = "Tekne: Taranıyor"
         if BoatMemory and BoatMemory.ManualLocked then
             boatTag = "Tekne: Kayıtlı"
@@ -2541,9 +4153,8 @@ local function buildPatrolZones()
             boatTag = (BoatMemory and BoatMemory.Verified) and "Tekne: Doğrulandı" or "Tekne: Hazır"
         end
 
-        if typeof(updateUIZone) == "function" then
-            updateUIZone(string.format("%d Oda (AI Aktif) | %s", #State.PatrolZones, boatTag))
-        end
+        updateUIZone(string.format("%d Oda (AI Aktif) | %s", #State.PatrolZones, boatTag))
+        updateAITelemetry()
     end)
 
     State.AI.IsBuildingZones = false
@@ -2565,9 +4176,7 @@ local function learnNearbyEvidences()
 
     local nearbyParts = Workspace:GetPartBoundsInRadius(rootPart.Position, AI_CONFIG.LearnRadius, overlapParams)
     if #nearbyParts == 0 then
-        if typeof(updateUIStatus) == "function" then
-            updateUIStatus("30 stud yakında öğrenilecek nesne bulunamadı.")
-        end
+        updateUIStatus("30 stud yakında öğrenilecek nesne bulunamadı.")
         return
     end
 
@@ -2579,7 +4188,7 @@ local function learnNearbyEvidences()
     local function evaluateInteractive(desc)
         if not isInteractableClass(desc) then return end
         if isPlayerCharacterDescendant(desc) then return end
-        if desc:IsA("ProximityPrompt") and isDepositPrompt(desc, true) then return end
+        if desc:IsA("ProximityPrompt") and safeIsDepositPrompt(desc, true) then return end
 
         local rootObj, anchorPart = resolveEvidenceRoot(desc)
         if not rootObj or not anchorPart or seenRoots[rootObj] then return end
@@ -2597,22 +4206,16 @@ local function learnNearbyEvidences()
             or ""
         local combined = string.lower(rootObj.Name .. " " .. anchorPart.Name .. " " .. promptStr)
 
-        if matchesKeyword(combined, CONFIG.BoatNames) then
-            return
-        end
+        if matchesKeyword(combined, CONFIG.BoatNames) then return end
 
         local dir = dist > 0.01 and (offset / dist) or camLook
         local lookDot = camLook:Dot(dir)
 
         local isSoftTrap = matchesKeyword(combined, AI_CONFIG.SoftTrapKeywords)
-        if isSoftTrap and not (dist <= 5 and lookDot >= 0.85) then
-            return
-        end
+        if isSoftTrap and not (dist <= 5 and lookDot >= 0.85) then return end
 
         seenRoots[rootObj] = true
-
         local gazeBonus = lookDot > 0.45 and (lookDot * 9) or 0
-        local rankMetric = dist - gazeBonus
 
         table.insert(candidates, {
             Root = rootObj,
@@ -2621,14 +4224,13 @@ local function learnNearbyEvidences()
             Position = cf.Position,
             Distance = dist,
             LookDot = lookDot,
-            RankMetric = rankMetric,
+            RankMetric = dist - gazeBonus,
         })
     end
 
     for _, part in ipairs(nearbyParts) do
         if part and part.Parent and not isPlayerCharacterDescendant(part) then
             collectPartInteractives(part, evaluateInteractive)
-
             local parentModel = part:FindFirstAncestorOfClass("Model")
             if parentModel and parentModel ~= Workspace and not inspectedModels[parentModel] then
                 inspectedModels[parentModel] = true
@@ -2643,15 +4245,11 @@ local function learnNearbyEvidences()
     end
 
     if #candidates == 0 then
-        if typeof(updateUIStatus) == "function" then
-            updateUIStatus("30 stud yakında öğrenilecek geçerli kanıt bulunamadı.")
-        end
+        updateUIStatus("30 stud yakında öğrenilecek geçerli kanıt bulunamadı.")
         return
     end
 
-    table.sort(candidates, function(a, b)
-        return a.RankMetric < b.RankMetric
-    end)
+    table.sort(candidates, function(a, b) return a.RankMetric < b.RankMetric end)
 
     local bestDist = candidates[1].Distance
     local learnedNamesList = {}
@@ -2713,33 +4311,25 @@ local function learnNearbyEvidences()
         end
     end
 
-    if typeof(updateUIStatus) == "function" then
-        updateUIStatus(string.format("AI Öğrendi: %s (Mesh: %d)", table.concat(learnedNamesList, ", "), meshCount))
-    end
+    updateUIStatus(string.format("AI Öğrendi: %s (Mesh: %d)", table.concat(learnedNamesList, ", "), meshCount))
 end
 
 -- ==========================================
--- 7. PART 2: KANIT DEĞERLENDİRME, TARAMA VE TOPLAMA
+-- 8. PART 2: KANIT DEĞERLENDİRME, TARAMA VE TOPLAMA
 -- ==========================================
 local function evaluateEvidenceCandidate(interactObj)
-    if not interactObj or not interactObj.Parent then
-        return nil, nil
-    end
+    if not interactObj or not interactObj.Parent then return nil, nil end
 
     if interactObj:IsA("ProximityPrompt") then
-        if not interactObj.Enabled or isDepositPrompt(interactObj, true) then
+        if not interactObj.Enabled or safeIsDepositPrompt(interactObj, true) then
             return nil, nil
         end
     elseif interactObj:IsA("ClickDetector") then
-        if interactObj.MaxActivationDistance <= 0 then
-            return nil, nil
-        end
+        if interactObj.MaxActivationDistance <= 0 then return nil, nil end
     end
 
     local rootTarget, anchorPart = resolveEvidenceRoot(interactObj)
-    if not rootTarget or not anchorPart then
-        return nil, nil
-    end
+    if not rootTarget or not anchorPart then return nil, nil end
 
     if interactObj:IsA("TouchTransmitter") and anchorPart:IsA("BasePart") and not anchorPart.CanTouch then
         return nil, nil
@@ -2749,13 +4339,8 @@ local function evaluateEvidenceCandidate(interactObj)
         return nil, nil
     end
 
-    if anchorPart:IsA("Seat") or anchorPart:IsA("VehicleSeat") then
-        return nil, nil
-    end
-
-    if not isPartOrModelVisible(rootTarget, interactObj) then
-        return nil, nil
-    end
+    if anchorPart:IsA("Seat") or anchorPart:IsA("VehicleSeat") then return nil, nil end
+    if not isPartOrModelVisible(rootTarget, interactObj) then return nil, nil end
 
     local isPrompt = interactObj:IsA("ProximityPrompt")
     local promptText = isPrompt
@@ -2773,9 +4358,7 @@ local function evaluateEvidenceCandidate(interactObj)
     end
 
     local aiScore, aiReason = DetectiveAI.ScoreCandidate(rootTarget, anchorPart, isPrompt and interactObj or nil)
-    if aiScore <= -200 then
-        return nil, nil
-    end
+    if aiScore <= -200 then return nil, nil end
 
     if isWhitelisted or matchesLearnedSignature(rootTarget, anchorPart, promptText) then
         return rootTarget, anchorPart, 1, math.max(aiScore, 90), (aiReason ~= "" and aiReason or "Öğrenilmişİmza")
@@ -2798,8 +4381,7 @@ local function evaluateEvidenceCandidate(interactObj)
     end
 
     if matchesKeyword(lowerPrompt, PICKUP_ACTION_KEYWORDS) and isReasonableEvidenceSize(rootTarget) then
-        local combinedScore = math.max(aiScore + 30, 35)
-        return rootTarget, anchorPart, 2, combinedScore, "ToplamaFiili"
+        return rootTarget, anchorPart, 2, math.max(aiScore + 30, 35), "ToplamaFiili"
     end
 
     return nil, nil
@@ -2889,12 +4471,7 @@ local function scanForActiveEvidences(centerPos, maxRadius)
                     seenObjects[rootTarget] = true
                     local isLive = State.AI.LiveAlerts[rootTarget] ~= nil
                     local utility = DetectiveAI.ComputeTargetUtility(
-                        aiScore or 40,
-                        priority or 2,
-                        cf.Position,
-                        refPos,
-                        desc,
-                        isLive
+                        aiScore or 40, priority or 2, cf.Position, refPos, desc, isLive
                     )
 
                     table.insert(results, {
@@ -2931,9 +4508,7 @@ local function triggerAndVerifyEvidence(evInfo)
     end
 
     local interact = evInfo.Interact
-    if not interact or not interact.Parent then
-        return false
-    end
+    if not interact or not interact.Parent then return false end
 
     local backpack = LocalPlayer and LocalPlayer:FindFirstChildOfClass("Backpack")
     local prevGuiCount = getBackpackGuiCount()
@@ -2959,14 +4534,10 @@ local function triggerAndVerifyEvidence(evInfo)
 
     pcall(function()
         table.insert(connections, evInfo.Object.AncestryChanged:Connect(function(_, newParent)
-            if not newParent then
-                markVerified("ObjectRemoved")
-            end
+            if not newParent then markVerified("ObjectRemoved") end
         end))
         table.insert(connections, interact.AncestryChanged:Connect(function(_, newParent)
-            if not newParent then
-                markVerified("InteractRemoved")
-            end
+            if not newParent then markVerified("InteractRemoved") end
         end))
         if interact:IsA("ProximityPrompt") then
             table.insert(connections, interact.Triggered:Connect(function(triggerPlayer)
@@ -2975,9 +4546,7 @@ local function triggerAndVerifyEvidence(evInfo)
                 end
             end))
             table.insert(connections, interact:GetPropertyChangedSignal("Enabled"):Connect(function()
-                if not interact.Enabled then
-                    markVerified("PromptDisabled")
-                end
+                if not interact.Enabled then markVerified("PromptDisabled") end
             end))
         end
         if backpack then
@@ -2989,37 +4558,30 @@ local function triggerAndVerifyEvidence(evInfo)
 
     local function checkVerifiedNow()
         if verified then return true end
-
         local newGuiCount = getBackpackGuiCount()
         if prevGuiCount and newGuiCount and newGuiCount > prevGuiCount then
             markVerified("GuiCountIncreased")
             return true
         end
-
         if backpack and prevBackpackCount and #backpack:GetChildren() > prevBackpackCount then
             markVerified("BackpackCountIncreased")
             return true
         end
-
         if not interact.Parent or (interact:IsA("ProximityPrompt") and not interact.Enabled) then
             markVerified("InteractGoneOrDisabled")
             return true
         end
-
         if not evInfo.Object.Parent or not isPartOrModelVisible(evInfo.Object, interact) then
             markVerified("ObjectGoneOrHidden")
             return true
         end
-
         return false
     end
 
     local function waitForVerification(maxWait)
         local deadline = os.clock() + maxWait
         while os.clock() < deadline do
-            if checkVerifiedNow() then
-                return true
-            end
+            if checkVerifiedNow() then return true end
             task.wait(SCAN_CONFIG.VerifyPollStep)
         end
         return checkVerifiedNow()
@@ -3044,9 +4606,7 @@ local function triggerAndVerifyEvidence(evInfo)
 
         local function tryFirePrompt()
             if not hasFirePrompt or not interact.Parent or not interact.Enabled then return false end
-            pcall(function()
-                fireproximityprompt(interact)
-            end)
+            pcall(function() fireproximityprompt(interact) end)
             if waitForVerification(SCAN_CONFIG.PrimaryTriggerWait) then
                 stats.FireSuccess += 1
                 return true
@@ -3057,17 +4617,10 @@ local function triggerAndVerifyEvidence(evInfo)
 
         local function tryHoldPrompt()
             if not interact.Parent or not interact.Enabled then return false end
-            pcall(function()
-                interact:InputHoldBegin()
-            end)
-
+            pcall(function() interact:InputHoldBegin() end)
             local holdWait = holdTime > 0 and (holdTime + 0.14) or 0.12
             local earlyOk = waitForVerification(holdWait)
-
-            pcall(function()
-                interact:InputHoldEnd()
-            end)
-
+            pcall(function() interact:InputHoldEnd() end)
             if earlyOk or waitForVerification(0.22) then
                 stats.HoldSuccess += 1
                 return true
@@ -3077,13 +4630,9 @@ local function triggerAndVerifyEvidence(evInfo)
         end
 
         if preferFireFirst then
-            if not tryFirePrompt() then
-                tryHoldPrompt()
-            end
+            if not tryFirePrompt() then tryHoldPrompt() end
         else
-            if not tryHoldPrompt() then
-                tryFirePrompt()
-            end
+            if not tryHoldPrompt() then tryFirePrompt() end
         end
 
         pcall(function()
@@ -3113,9 +4662,7 @@ local function triggerAndVerifyEvidence(evInfo)
             pcall(function()
                 rootPart.CFrame = CFrame.new(evInfo.AnchorPart.Position + Vector3.new(0, 1.5, 0))
                 task.wait(0.12)
-                if rootPart and rootPart.Parent then
-                    rootPart.CFrame = savedCF
-                end
+                if rootPart and rootPart.Parent then rootPart.CFrame = savedCF end
             end)
         end
         waitForVerification(SCAN_CONFIG.VerifyMaxWait)
@@ -3127,12 +4674,244 @@ local function triggerAndVerifyEvidence(evInfo)
 
     cleanupConnections()
     DetectiveAI.RecordInteractionOutcome(evInfo, verified, verifyReason)
-
     return verified
 end
 
 -- ==========================================
--- 8. OTURUM AÇILIŞI: TEK SEFERLİK AI HAFIZA YÜKLEME
+-- 9. KİLİTLENMEZ & HATA KORUMALI ANA DEVRİYE MOTORU
+-- (Cooldown hata zincirinden tamamen izole + AI UCB1 entegre)
+-- ==========================================
+do
+    local lastPatrolToggleAt = 0
+
+    local function setPatrolButtonUI(running)
+        if UI.ToggleBtn and UI.ToggleBtn.Parent then
+            if running then
+                UI.ToggleBtn.Text = "DEVRİYEYİ DURDUR"
+                UI.ToggleBtn.BackgroundColor3 = Color3.fromRGB(205, 55, 75)
+            else
+                UI.ToggleBtn.Text = "DEVRİYE VE TOPLAMAYI BAŞLAT"
+                UI.ToggleBtn.BackgroundColor3 = Color3.fromRGB(44, 168, 96)
+            end
+        end
+        updateFloatingIndicator()
+    end
+
+    local function collectSingleEvidence(targetEv, myToken)
+        if not targetEv or not targetEv.Object or not targetEv.Object.Parent then return false end
+        if not (genv.AutoDetective and State.PatrolToken == myToken) then return false end
+
+        updateUIStatus("Kanıt alınıyor: " .. targetEv.Object.Name)
+        local arrived = moveToCFrame(targetEv.CFrame)
+        if not (genv.AutoDetective and State.PatrolToken == myToken) then return false end
+
+        if not arrived then
+            DetectiveAI.RecordInteractionOutcome(targetEv, false, "MoveFailed")
+            return false
+        end
+
+        if not targetEv.Object.Parent or not targetEv.Interact or not targetEv.Interact.Parent then
+            return false
+        end
+
+        task.wait(0.12)
+        local collected = false
+        local retries = math.max(tonumber(CONFIG.RetryInteractCount) or 3, 1)
+
+        for _ = 1, retries do
+            if not (genv.AutoDetective and State.PatrolToken == myToken) then break end
+            if triggerAndVerifyEvidence(targetEv) then
+                collected = true
+                break
+            end
+            task.wait(0.12)
+        end
+
+        State.IsMovingOrInteracting = false
+
+        if collected then
+            local realGuiCount = getBackpackGuiCount()
+            if realGuiCount then
+                updateUICounter(realGuiCount)
+            else
+                updateUICounter(State.CurrentCollected + 1)
+            end
+        end
+
+        return collected
+    end
+
+    function State.PatrolEngine.Stop(reasonText)
+        State.PatrolToken = (State.PatrolToken or 0) + 1
+        genv.AutoDetective = false
+        State.LoopRunning = false
+        State.IsMovingOrInteracting = false
+        RuntimeCache.ActiveMoveToken += 1
+
+        if State.ActiveTween then
+            pcall(function() State.ActiveTween:Cancel() end)
+            State.ActiveTween = nil
+        end
+
+        restoreCharacterCollision()
+        setPatrolButtonUI(false)
+
+        if reasonText then
+            updateUIStatus(reasonText)
+        end
+
+        local oldThread = State.PatrolThread
+        State.PatrolThread = nil
+        if oldThread and oldThread ~= coroutine.running() then
+            pcall(task.cancel, oldThread)
+        end
+    end
+
+    function State.PatrolEngine.Start()
+        -- Cooldown çalışıyorsa temiz kapat
+        if State.CooldownRefreshing and State.CooldownEngine and State.CooldownEngine.Stop then
+            State.CooldownEngine.Stop(nil)
+        end
+
+        -- Önceki olası takılı thread'i iptal et
+        local oldThread = State.PatrolThread
+        State.PatrolThread = nil
+        if oldThread and oldThread ~= coroutine.running() then
+            pcall(task.cancel, oldThread)
+        end
+
+        State.PatrolToken = (State.PatrolToken or 0) + 1
+        local myToken = State.PatrolToken
+        genv.AutoDetective = true
+        State.LoopRunning = true
+        setPatrolButtonUI(true)
+        updateUIStatus("Devriye başlatılıyor...")
+
+        State.PatrolThread = task.spawn(function()
+            local consecutiveErrors = 0
+
+            while genv.AutoDetective and State.PatrolToken == myToken do
+                local okTick, tickErr = pcall(function()
+                    local _, rootPart = getCharacterParts()
+                    if not rootPart then
+                        updateUIStatus("Karakter bekleniyor...")
+                        task.wait(0.5)
+                        return
+                    end
+
+                    syncBackpackGuiCounter()
+
+                    if State.CurrentCollected >= (CONFIG.TargetEvidenceCount or 5) then
+                        updateUIStatus("Hedef kanıt tamamlandı, tekneye teslim ediliyor...")
+                        safeDepositEvidenceAtBoat()
+                        task.wait(0.8)
+                        return
+                    end
+
+                    -- 1) Öncelikli aktif kanıt kontrolü
+                    local activeList = scanForActiveEvidences(nil, nil)
+                    if #activeList > 0 then
+                        collectSingleEvidence(activeList[1], myToken)
+                        task.wait(0.18)
+                        return
+                    end
+
+                    -- 2) Oda listesi boşsa güvenli oluştur veya taramanın bitmesini bekle
+                    if #State.PatrolZones == 0 then
+                        if State.AI.IsBuildingZones then
+                            updateUIStatus("Oda taraması tamamlanıyor...")
+                            task.wait(0.3)
+                            return
+                        else
+                            buildPatrolZones()
+                        end
+                    end
+
+                    -- 3) AI UCB1 + Isı Yayılımı ile sıradaki en verimli odayı seç
+                    if #State.PatrolZones > 0 then
+                        local boatPos = (BoatMemory and BoatMemory.DepositCFrame) and BoatMemory.DepositCFrame.Position or nil
+                        local zone = DetectiveAI.SelectNextPatrolZone(
+                            rootPart.Position,
+                            boatPos,
+                            DetectiveAI.GetInventoryFillRatio()
+                        )
+
+                        if not zone then
+                            if State.CurrentZoneIndex > #State.PatrolZones then
+                                State.CurrentZoneIndex = 1
+                            end
+                            zone = State.PatrolZones[State.CurrentZoneIndex]
+                            State.CurrentZoneIndex += 1
+                        end
+
+                        updateUIZone(string.format("AI Devriye: %s (%d oda)", zone.Name, #State.PatrolZones))
+                        updateUIStatus("Oda taranıyor: " .. zone.Name)
+
+                        local arrived = DetectiveAI.MoveToZone(zone)
+                        State.IsMovingOrInteracting = false
+                        if not (genv.AutoDetective and State.PatrolToken == myToken) then return end
+
+                        if arrived then
+                            task.wait(0.42)
+                            local roomEvidences = scanForActiveEvidences(zone.Position, CONFIG.ZoneScanRadius or 65)
+                            DetectiveAI.RecordZoneVisit(zone, #roomEvidences)
+
+                            if #roomEvidences > 0 then
+                                updateUIStatus("Odada kanıt bulundu: " .. roomEvidences[1].Object.Name)
+                                collectSingleEvidence(roomEvidences[1], myToken)
+                            end
+                        end
+                    else
+                        State.IsMovingOrInteracting = false
+                        updateUIStatus("Kanıt ve oda bekleniyor...")
+                        task.wait(0.6)
+                    end
+                end)
+
+                if not okTick then
+                    consecutiveErrors += 1
+                    warn("[PatrolLoop] Kurtarılan hata:", tickErr)
+                    State.IsMovingOrInteracting = false
+                    restoreCharacterCollision()
+                    updateUIStatus("Hata toparlandı, devam ediliyor...")
+                    task.wait(math.min(0.4 * consecutiveErrors, 2.0))
+                else
+                    consecutiveErrors = 0
+                    task.wait(0.14)
+                end
+            end
+
+            -- Sadece bu token hâlâ güncel ise durumu kapat (yeni başlatılan döngüyü ezmez)
+            if State.PatrolToken == myToken then
+                State.LoopRunning = false
+                State.PatrolThread = nil
+                State.IsMovingOrInteracting = false
+                restoreCharacterCollision()
+                if State.ActiveTween then
+                    pcall(function() State.ActiveTween:Cancel() end)
+                    State.ActiveTween = nil
+                end
+                setPatrolButtonUI(false)
+                updateUIStatus("Durduruldu.")
+            end
+        end)
+    end
+
+    function State.PatrolEngine.Toggle()
+        local now = os.clock()
+        if (now - lastPatrolToggleAt) < 0.25 then return end
+        lastPatrolToggleAt = now
+
+        if genv.AutoDetective then
+            State.PatrolEngine.Stop("Durduruldu.")
+        else
+            State.PatrolEngine.Start()
+        end
+    end
+end
+
+-- ==========================================
+-- 10. OTURUM AÇILIŞI: AI HAFIZA YÜKLEME
 -- ==========================================
 task.spawn(function()
     DetectiveAI.LoadMemoryFromStorage()
@@ -3678,90 +5457,163 @@ local function depositEvidenceAtBoat()
 end
 
 -- ==========================================
--- BUTON BAĞLANTILARI
+-- 11. BUTON BAĞLANTILARI & TAM TEMİZLİK
 -- ==========================================
-table.insert(State.Connections, MinBtn.MouseButton1Click:Connect(function()
-    MainFrame.Visible = false
-end))
+genv.DetectiveCleanup = function()
+    if State.PatrolEngine and State.PatrolEngine.Stop then
+        State.PatrolEngine.Stop(nil)
+    else
+        genv.AutoDetective = false
+    end
 
-table.insert(State.Connections, CloseBtn.MouseButton1Click:Connect(function()
-    genv.AutoDetective = false
+    if State.CooldownEngine and State.CooldownEngine.Stop then
+        State.CooldownEngine.Stop(nil)
+    end
+
+    if DetectiveAI and DetectiveAI.Cleanup then
+        pcall(DetectiveAI.Cleanup)
+    end
+
     State.IsMovingOrInteracting = false
     restoreCharacterCollision()
-    if State.ActiveTween then pcall(function() State.ActiveTween:Cancel() end) end
-    ScreenGui:Destroy()
+
+    if State.ActiveTween then
+        pcall(function() State.ActiveTween:Cancel() end)
+        State.ActiveTween = nil
+    end
+
+    for i = #State.Connections, 1, -1 do
+        pcall(function() State.Connections[i]:Disconnect() end)
+        State.Connections[i] = nil
+    end
+
+    if ScreenGui and ScreenGui.Parent then
+        ScreenGui:Destroy()
+    end
+end
+
+table.insert(State.Connections, UI.MinBtn.MouseButton1Click:Connect(function()
+    UI.MainFrame.Visible = false
+end))
+
+table.insert(State.Connections, UI.CloseBtn.MouseButton1Click:Connect(function()
+    genv.DetectiveCleanup()
 end))
 
 table.insert(State.Connections, UserInputService.InputBegan:Connect(function(input, gameProcessed)
     if not gameProcessed and input.KeyCode == Enum.KeyCode.RightControl then
-        MainFrame.Visible = not MainFrame.Visible
+        UI.MainFrame.Visible = not UI.MainFrame.Visible
     end
 end))
 
-table.insert(State.Connections, GoBoatBtn.MouseButton1Click:Connect(function()
+table.insert(State.Connections, UI.ToggleBtn.MouseButton1Click:Connect(function()
+    State.PatrolEngine.Toggle()
+end))
+
+table.insert(State.Connections, UI.CooldownBtn.MouseButton1Click:Connect(function()
+    local ok, err = pcall(function()
+        State.CooldownEngine.Start()
+    end)
+    if not ok then
+        warn("[CooldownBtn] Hata:", err)
+        State.CooldownEngine.Stop("Buton hatası: " .. tostring(err))
+    end
+end))
+
+table.insert(State.Connections, UI.GoBoatBtn.MouseButton1Click:Connect(function()
     task.spawn(function()
-        depositEvidenceAtBoat()
+        safeDepositEvidenceAtBoat()
     end)
 end))
 
-table.insert(State.Connections, SaveBoatBtn.MouseButton1Click:Connect(function()
-    sealManualBoatDepositPoint()
+table.insert(State.Connections, UI.SaveBoatBtn.MouseButton1Click:Connect(function()
+    safeSealManualBoatDepositPoint()
 end))
 
-table.insert(State.Connections, MinusBtn.MouseButton1Click:Connect(function()
+table.insert(State.Connections, UI.SaveElevatorBtn.MouseButton1Click:Connect(function()
+    pcall(function()
+        State.CooldownEngine.SaveCurrentElevatorPoint()
+    end)
+end))
+
+table.insert(State.Connections, UI.MinusBtn.MouseButton1Click:Connect(function()
     updateUICounter(math.max(0, State.CurrentCollected - 1))
 end))
 
-table.insert(State.Connections, PlusBtn.MouseButton1Click:Connect(function()
+table.insert(State.Connections, UI.PlusBtn.MouseButton1Click:Connect(function()
     updateUICounter(State.CurrentCollected + 1)
-    if State.CurrentCollected >= CONFIG.TargetEvidenceCount then
+    if State.CurrentCollected >= (CONFIG.TargetEvidenceCount or 5) then
         task.spawn(function()
-            depositEvidenceAtBoat()
+            safeDepositEvidenceAtBoat()
         end)
     end
 end))
 
-table.insert(State.Connections, NoclipBtn.MouseButton1Click:Connect(function()
+table.insert(State.Connections, UI.NoclipBtn.MouseButton1Click:Connect(function()
     CONFIG.NoclipOnMove = not CONFIG.NoclipOnMove
     if not CONFIG.NoclipOnMove then
         restoreCharacterCollision()
     end
-    NoclipBtn.Text = CONFIG.NoclipOnMove and "Noclip: AÇIK" or "Noclip: KAPALI"
-    NoclipBtn.BackgroundColor3 = CONFIG.NoclipOnMove and Color3.fromRGB(46, 145, 95) or Color3.fromRGB(120, 55, 65)
+    UI.NoclipBtn.Text = CONFIG.NoclipOnMove and "Noclip: AÇIK" or "Noclip: KAPALI"
+    UI.NoclipBtn.BackgroundColor3 = CONFIG.NoclipOnMove and Color3.fromRGB(44, 168, 96) or Color3.fromRGB(130, 56, 68)
 end))
 
-table.insert(State.Connections, ModeBtn.MouseButton1Click:Connect(function()
+table.insert(State.Connections, UI.ModeBtn.MouseButton1Click:Connect(function()
     if CONFIG.MovementMode == "Tween" then
         CONFIG.MovementMode = "Teleport"
-        ModeBtn.Text = "Hareket: Teleport"
+        UI.ModeBtn.Text = "Hareket: Teleport"
     else
         CONFIG.MovementMode = "Tween"
-        ModeBtn.Text = "Hareket: Tween (Akıcı)"
+        UI.ModeBtn.Text = "Hareket: Tween"
     end
 end))
 
-table.insert(State.Connections, AddZoneBtn.MouseButton1Click:Connect(function()
+table.insert(State.Connections, UI.ProfileBtn.MouseButton1Click:Connect(function()
+    local order = { "Auto", "Short", "Medium", "Long" }
+    local cur = State.AI.MatchProfile or "Auto"
+    local nextIdx = 1
+    for i, name in ipairs(order) do
+        if name == cur then
+            nextIdx = (i % #order) + 1
+            break
+        end
+    end
+    local nextProfile = order[nextIdx]
+    DetectiveAI.SetMatchProfile(nextProfile)
+    UI.ProfileBtn.Text = "AI Profil: " .. nextProfile
+    updateUIStatus("AI profili değiştirildi: " .. nextProfile)
+end))
+
+table.insert(State.Connections, UI.ResetCooldownAIBtn.MouseButton1Click:Connect(function()
+    State.CooldownEngine.ResetLearnedMemory()
+end))
+
+table.insert(State.Connections, UI.AddZoneBtn.MouseButton1Click:Connect(function()
     local _, rootPart = getCharacterParts()
     if rootPart then
         local zoneName = "ÖzelBölge #" .. tostring(#State.CustomZones + 1)
-        table.insert(State.CustomZones, {
+        local zoneKey = DetectiveAI.MakeZoneKey(zoneName, rootPart.Position)
+        local newZone = {
+            Key = zoneKey,
             Name = zoneName,
-            Position = rootPart.Position
-        })
-        table.insert(State.PatrolZones, 1, {
-            Name = zoneName,
-            Position = rootPart.Position
-        })
+            Position = rootPart.Position,
+            IsCustom = true,
+            Density = 1,
+        }
+        table.insert(State.CustomZones, newZone)
+        table.insert(State.PatrolZones, 1, newZone)
+        State.AI.ZoneGraphVersion = (State.AI.ZoneGraphVersion or 0) + 1
         updateUIZone(string.format("%s eklendi (Toplam: %d)", zoneName, #State.PatrolZones))
         updateUIStatus("Bulunduğunuz konum devriye rotasına eklendi!")
+        updateAITelemetry()
     end
 end))
 
-table.insert(State.Connections, LearnBtn.MouseButton1Click:Connect(function()
+table.insert(State.Connections, UI.LearnBtn.MouseButton1Click:Connect(function()
     learnNearbyEvidences()
 end))
 
-table.insert(State.Connections, RebuildZonesBtn.MouseButton1Click:Connect(function()
+table.insert(State.Connections, UI.RebuildZonesBtn.MouseButton1Click:Connect(function()
     if not BoatMemory.ManualLocked then
         BoatMemory.DepositPrompt = nil
         BoatMemory.DepositPart = nil
@@ -3780,116 +5632,5 @@ table.insert(State.Connections, RebuildZonesBtn.MouseButton1Click:Connect(functi
         updateUIStatus("Oda listesi ve tekne hafızası yenilendi!")
     end
 end))
-
-table.insert(State.Connections, ToggleBtn.MouseButton1Click:Connect(function()
-    genv.AutoDetective = not genv.AutoDetective
-    if genv.AutoDetective then
-        ToggleBtn.Text = "DURDUR"
-        ToggleBtn.BackgroundColor3 = Color3.fromRGB(205, 55, 75)
-        updateUIStatus("Çalışıyor...")
-        if #State.PatrolZones == 0 then
-            buildPatrolZones()
-        end
-
-        if not State.LoopRunning then
-            State.LoopRunning = true
-            task.spawn(function()
-                while genv.AutoDetective do
-                    syncBackpackGuiCounter()
-
-                    if State.CurrentCollected >= CONFIG.TargetEvidenceCount then
-                        depositEvidenceAtBoat()
-                        task.wait(1)
-                    else
-                        local activeList = scanForActiveEvidences(nil, nil)
-                        if #activeList > 0 then
-                            local targetEv = activeList[1]
-                            updateUIStatus("Kanıt alınıyor: " .. targetEv.Object.Name)
-                            moveToCFrame(targetEv.CFrame)
-                            task.wait(0.15)
-
-                            local collected = false
-                            for try = 1, CONFIG.RetryInteractCount do
-                                if not genv.AutoDetective then break end
-                                if triggerAndVerifyEvidence(targetEv) then
-                                    collected = true
-                                    break
-                                end
-                                task.wait(0.15)
-                            end
-
-                            State.IsMovingOrInteracting = false
-
-                            if collected then
-                                State.CollectedCache[targetEv.Object] = true
-                                updateUICounter(State.CurrentCollected + 1)
-                            else
-                                State.TempBlacklist[targetEv.Object] = os.clock() + 15
-                            end
-                            task.wait(0.2)
-                        else
-                            if #State.PatrolZones == 0 then
-                                buildPatrolZones()
-                            end
-
-                            if #State.PatrolZones > 0 then
-                                if State.CurrentZoneIndex > #State.PatrolZones then
-                                    State.CurrentZoneIndex = 1
-                                end
-                                local zone = State.PatrolZones[State.CurrentZoneIndex]
-                                updateUIZone(string.format("[%d/%d] %s", State.CurrentZoneIndex, #State.PatrolZones, zone.Name))
-                                State.CurrentZoneIndex = State.CurrentZoneIndex + 1
-
-                                updateUIStatus("Oda taranıyor: " .. zone.Name)
-                                moveToCFrame(CFrame.new(zone.Position))
-                                State.IsMovingOrInteracting = false
-                                task.wait(0.45)
-
-                                local roomEvidences = scanForActiveEvidences(zone.Position, CONFIG.ZoneScanRadius)
-                                if #roomEvidences > 0 then
-                                    updateUIStatus("Odada kanıt bulundu: " .. roomEvidences[1].Object.Name)
-                                end
-                            else
-                                State.IsMovingOrInteracting = false
-                                updateUIStatus("Kanıt ve oda bekleniyor...")
-                                task.wait(0.6)
-                            end
-                        end
-                    end
-                    task.wait(0.15)
-                end
-
-                State.LoopRunning = false
-                State.IsMovingOrInteracting = false
-                restoreCharacterCollision()
-                if State.ActiveTween then pcall(function() State.ActiveTween:Cancel() end) end
-                ToggleBtn.Text = "BÖLGE DEVRİYESİ VE TOPLAMAYI BAŞLAT"
-                ToggleBtn.BackgroundColor3 = Color3.fromRGB(46, 170, 95)
-                updateUIStatus("Durduruldu.")
-            end)
-        end
-    else
-        State.IsMovingOrInteracting = false
-        restoreCharacterCollision()
-        if State.ActiveTween then pcall(function() State.ActiveTween:Cancel() end) end
-        ToggleBtn.Text = "BÖLGE DEVRİYESİ VE TOPLAMAYI BAŞLAT"
-        ToggleBtn.BackgroundColor3 = Color3.fromRGB(46, 170, 95)
-        updateUIStatus("Durduruldu.")
-    end
-end))
-
-genv.DetectiveCleanup = function()
-    genv.AutoDetective = false
-    State.IsMovingOrInteracting = false
-    restoreCharacterCollision()
-    if State.ActiveTween then pcall(function() State.ActiveTween:Cancel() end) end
-    for _, conn in ipairs(State.Connections) do
-        pcall(function() conn:Disconnect() end)
-    end
-    table.clear(State.Connections)
-    if ScreenGui and ScreenGui.Parent then
-        ScreenGui:Destroy()
-    end
-end
 
 task.spawn(buildPatrolZones)
