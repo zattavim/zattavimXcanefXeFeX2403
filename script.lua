@@ -1358,118 +1358,770 @@ local function depositEvidenceAtBoat()
 end
 
 -- ==========================================
--- ODA / BÖLGE LİSTESİNİ OLUŞTURMA VE YENİDEN TARAMA
+-- SERVİSLER, BELLEK GÜVENLİĞİ & AI ÇEKİRDEK DURUMU
 -- ==========================================
-local function buildPatrolZones()
-    table.clear(State.PatrolZones)
+local Players = Players or game:GetService("Players")
+local Workspace = Workspace or game:GetService("Workspace")
 
-    for _, cz in ipairs(State.CustomZones) do
-        table.insert(State.PatrolZones, cz)
+local function ensureWeakKeyTable(tbl)
+    if type(tbl) ~= "table" then
+        tbl = {}
     end
+    if not getmetatable(tbl) then
+        setmetatable(tbl, { __mode = "k" })
+    end
+    return tbl
+end
 
-    local function addZoneIfUnique(name, pos)
-        if not pos then return end
-        for _, existing in ipairs(State.PatrolZones) do
-            if (existing.Position - pos).Magnitude < 25 then
-                return
+-- Gerekli State tablolarını güvenli başlat
+State.PatrolZones = State.PatrolZones or {}
+State.CustomZones = State.CustomZones or {}
+State.LearnedEvidenceNames = State.LearnedEvidenceNames or {}
+State.LearnedMeshIds = State.LearnedMeshIds or {}
+State.LearnedPromptTexts = State.LearnedPromptTexts or {}
+State.ForceWhitelistObjects = ensureWeakKeyTable(State.ForceWhitelistObjects)
+State.TempBlacklist = ensureWeakKeyTable(State.TempBlacklist)
+State.CollectedCache = ensureWeakKeyTable(State.CollectedCache)
+
+-- AI Kalıcı Hafıza (Başlatma sırasından bağımsız tüm alt alanlar garanti edilir)
+State.AI = State.AI or {}
+State.AI.TotalVisits = State.AI.TotalVisits or 0
+State.AI.ZoneStats = State.AI.ZoneStats or {}
+State.AI.FeatureConfidence = State.AI.FeatureConfidence or {}
+State.AI.FeatureConfidence.Mesh = State.AI.FeatureConfidence.Mesh or {}
+State.AI.FeatureConfidence.Name = State.AI.FeatureConfidence.Name or {}
+State.AI.FeatureConfidence.Prompt = State.AI.FeatureConfidence.Prompt or {}
+State.AI.FeatureConfidence.Visual = State.AI.FeatureConfidence.Visual or {}
+State.AI.LiveAlerts = ensureWeakKeyTable(State.AI.LiveAlerts)
+State.AI.InteractiveRegistry = ensureWeakKeyTable(State.AI.InteractiveRegistry)
+State.AI.FailCounts = ensureWeakKeyTable(State.AI.FailCounts)
+State.AI.RegistryPrimed = State.AI.RegistryPrimed or false
+State.AI.IsBuildingZones = false
+State.AI.TriggerStats = State.AI.TriggerStats or {
+    FireSuccess = 1,
+    FireFail = 0,
+    HoldSuccess = 1,
+    HoldFail = 0,
+}
+
+local AI_CONFIG = {
+    ScanBatchYield = 1200,      -- Kare bütçesi kontrol aralığı
+    MaxFrameBudget = 0.004,     -- ~4ms bütçe (FPS düşüşünü önler)
+    ZoneMergeRadius = 28,       -- Aynı odaya birleştirme yarıçapı (stud)
+    LearnRadius = 30,           -- Yakın öğrenme yarıçapı (stud)
+    MaxModelScanSize = 35,      -- Bundan büyük Model'lerde GetDescendants yapma (harita tuzağı koruması)
+    LiveAlertTTL = 45,          -- Canlı alarmın geçerlilik süresi (sn)
+    VerticalPatrolWeight = 2.2, -- Devriyede kat farkı (Y ekseni) maliyeti
+    SoftTrapKeywords = { "door", "kapı", "coffin", "tabut", "stove", "ocak", "chair", "sandalye" },
+    AlertScoreThreshold = 45,   -- Canlı alarm için minimum AI güven skoru
+}
+
+local SCAN_CONFIG = {
+    LocalSpatialThreshold = 160,  -- Bu yarıçap ve altında GetPartBoundsInRadius kullan
+    VerifyMaxWait = 0.50,         -- Ping toleranslı maksimum doğrulama süresi (sn)
+    VerifyPollStep = 0.03,        -- Doğrulama kontrol aralığı (sn)
+    PrimaryTriggerWait = 0.15,    -- İlk tetikleme sonrası yedek yönteme geçmeden bekleme (sn)
+    VerticalWeight = 2.4,         -- Hedef seçiminde kat farkı (Y ekseni) çarpanı
+    MinAIScoreForAccept = 32,     -- Saf AI kararıyla kabul için alt skor sınırı
+    BackoffSteps = { 8, 25, 90 }, -- Art arda başarısızlıkta kara liste süreleri (sn)
+}
+
+local PICKUP_ACTION_KEYWORDS = {
+    "collect", "take", "pick up", "pickup", "grab", "search", "inspect",
+    "evidence", "clue", "topla", "al", "incele", "kanıt", "ipucu"
+}
+
+-- ==========================================
+-- ORTAK YARDIMCILAR & DETECTIVE AI MOTORU
+-- ==========================================
+local DetectiveAI = {}
+
+local function isInteractableClass(inst)
+    return inst
+        and (inst:IsA("ProximityPrompt") or inst:IsA("ClickDetector") or inst:IsA("TouchTransmitter"))
+end
+
+-- Folder, Model veya BasePart için güvenli merkez CFrame bul
+local function getSafeTargetCFrame(obj)
+    local cf = getTargetCFrame(obj)
+    if cf then return cf end
+
+    if obj:IsA("Folder") then
+        local sum = Vector3.zero
+        local count = 0
+
+        for _, child in ipairs(obj:GetChildren()) do
+            if child:IsA("BasePart") then
+                sum += child.Position
+                count += 1
+            elseif child:IsA("Model") then
+                local ok, pivot = pcall(function() return child:GetPivot() end)
+                if ok and pivot then
+                    sum += pivot.Position
+                    count += 1
+                end
+            end
+            if count >= 12 then break end
+        end
+
+        if count == 0 then
+            for _, desc in ipairs(obj:GetDescendants()) do
+                if desc:IsA("BasePart") then
+                    sum += desc.Position
+                    count += 1
+                    if count >= 12 then break end
+                end
             end
         end
-        table.insert(State.PatrolZones, {
-            Name = name,
-            Position = pos
-        })
-    end
 
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if (obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Folder")) and not isPlayerCharacterDescendant(obj) then
-            local objName = obj.Name
-            if matchesKeyword(objName, CONFIG.RoomZoneKeywords) and not matchesKeyword(objName, CONFIG.BoatNames) then
-                local isSingleSmallProp = (obj:IsA("BasePart") and obj.Size.Magnitude < 10)
-                    or (obj:IsA("Model") and not isRoomOrMapContainer(obj))
-                if not isSingleSmallProp then
-                    local cf = getTargetCFrame(obj)
-                    if cf then
-                        addZoneIfUnique(objName, cf.Position)
-                    end
+        if count > 0 then
+            return CFrame.new(sum / count)
+        end
+    end
+    return nil
+end
+
+-- BasePart'a doğrudan veya Attachment üzerinden bağlı etkileşimleri topla
+local function collectPartInteractives(part, callback)
+    if not part or not part.Parent then return end
+    for _, child in ipairs(part:GetChildren()) do
+        if isInteractableClass(child) then
+            callback(child)
+        elseif child:IsA("Attachment") then
+            for _, sub in ipairs(child:GetChildren()) do
+                if isInteractableClass(sub) then
+                    callback(sub)
                 end
             end
         end
     end
+end
 
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if (obj:IsA("ProximityPrompt") or obj:IsA("ClickDetector")) and not isPlayerCharacterDescendant(obj) then
-            local rootTarget, anchorPart = resolveEvidenceRoot(obj)
-            if rootTarget and anchorPart then
-                local propNames = string.lower(anchorPart.Name .. " " .. rootTarget.Name)
-                local promptTxt = obj:IsA("ProximityPrompt")
-                    and string.lower((obj.ObjectText or "") .. " " .. (obj.ActionText or "") .. " " .. obj.Name)
-                    or string.lower(obj.Name)
-                local combinedText = promptTxt .. " " .. propNames
+-- Zaman damgalı veya boolean kara listeyi güvenli kontrol et
+function DetectiveAI.IsTempBlacklisted(obj)
+    if not obj then return true end
+    local entry = State.TempBlacklist[obj]
+    if not entry then return false end
+    if type(entry) == "number" then
+        if os.clock() < entry then
+            return true
+        end
+        State.TempBlacklist[obj] = nil
+        return false
+    end
+    return entry == true
+end
 
-                if not matchesKeyword(combinedText, CONFIG.PromptBlacklist)
-                    and not matchesKeyword(propNames, CONFIG.NonEvidencePropBlacklist)
-                    and not matchesKeyword(propNames, CONFIG.BoatNames) then
-                    local cf = getTargetCFrame(anchorPart)
-                    if cf then
-                        addZoneIfUnique("Bölge_" .. rootTarget.Name, cf.Position)
-                    end
+-- Yeni tur / yeni ada başlangıcında tur verisini temizle (Öğrenilmiş kanıt bilgisini korur)
+function DetectiveAI.ResetRoundMemory(keepZoneHeatmap)
+    table.clear(State.CollectedCache)
+    table.clear(State.TempBlacklist)
+    table.clear(State.AI.LiveAlerts)
+    table.clear(State.AI.FailCounts)
+
+    if not keepZoneHeatmap then
+        State.AI.TotalVisits = 0
+        table.clear(State.AI.ZoneStats)
+    else
+        for _, stat in pairs(State.AI.ZoneStats) do
+            stat.LastVisited = 0
+        end
+    end
+end
+
+-- Konumu 12 stud'luk ızgaraya yuvarlayarak aynı odayı tutarlı anahtarla tanı
+function DetectiveAI.MakeZoneKey(name, pos)
+    local gx = math.floor(pos.X / 12 + 0.5)
+    local gy = math.floor(pos.Y / 12 + 0.5)
+    local gz = math.floor(pos.Z / 12 + 0.5)
+    return string.format("%s_%d_%d_%d", string.lower(name or "zone"), gx, gy, gz)
+end
+
+-- Sınıf + Materyal + Boyut grubundan seçici görsel parmak izi üret
+function DetectiveAI.BuildVisualSignature(part)
+    if not part or not part:IsA("BasePart") then return nil end
+    local mag = part.Size.Magnitude
+    local sizeBucket = mag < 1.5 and "XS"
+        or (mag < 4 and "S")
+        or (mag < 9 and "M")
+        or "L"
+    return string.format("%s|%s|%s", part.ClassName, part.Material.Name, sizeBucket)
+end
+
+-- Belirli bir bölge için AI istatistiğini getir veya oluştur
+function DetectiveAI.GetOrCreateZoneStat(zoneKey)
+    local stat = State.AI.ZoneStats[zoneKey]
+    if not stat then
+        stat = {
+            Visits = 0,
+            Hits = 0,
+            Misses = 0,
+            LastVisited = 0,
+            TotalFound = 0,
+            Density = 1,
+        }
+        State.AI.ZoneStats[zoneKey] = stat
+    end
+    return stat
+end
+
+-- Özellik güven puanını pekiştir (0.05 - 1.00 arası)
+function DetectiveAI.ReinforceFeature(bucketName, key, delta)
+    if not key or key == "" then return end
+    local bucket = State.AI.FeatureConfidence[bucketName]
+    if not bucket then return end
+    local current = bucket[key] or 0.35
+    bucket[key] = math.clamp(current + (delta or 0.25), 0.05, 1.0)
+end
+
+-- Süresi dolmuş canlı alarmları temizle
+function DetectiveAI.PruneExpiredAlerts()
+    local now = os.clock()
+    for obj, alert in pairs(State.AI.LiveAlerts) do
+        if not obj or not obj.Parent or not alert or (now - (alert.DetectedAt or 0)) > AI_CONFIG.LiveAlertTTL then
+            State.AI.LiveAlerts[obj] = nil
+        end
+    end
+end
+
+-- Bir nesnenin gerçek kanıt olma olasılığını puanla (0 - 100+)
+function DetectiveAI.ScoreCandidate(rootObj, anchorPart, promptObj)
+    if not rootObj or not anchorPart then
+        return -999, "Geçersiz nesne"
+    end
+
+    if DetectiveAI.IsTempBlacklisted(rootObj) or State.CollectedCache[rootObj] then
+        return -500, "Kara liste/Toplanmış"
+    end
+
+    local rLower = string.lower(rootObj.Name)
+    local aLower = string.lower(anchorPart.Name)
+    local objTxt = promptObj and string.lower(promptObj.ObjectText or "") or ""
+    local actTxt = promptObj and string.lower(promptObj.ActionText or "") or ""
+    local combined = string.format("%s %s %s %s", rLower, aLower, objTxt, actTxt)
+
+    -- Kesin reddedilecekler: Tekne veya koltuklar asla kanıt değildir
+    if anchorPart:IsA("Seat") or anchorPart:IsA("VehicleSeat") or matchesKeyword(combined, CONFIG.BoatNames) then
+        return -999, "Tekne/Koltuk filtresi"
+    end
+
+    if State.ForceWhitelistObjects[rootObj] or State.ForceWhitelistObjects[anchorPart] then
+        return 100, "Manuel Whitelist"
+    end
+
+    local score = 0
+    local strongSignalCount = 0
+    local reasons = {}
+
+    -- 1. Öğrenilmiş MeshId kontrolü (En güçlü sinyal)
+    for _, mId in ipairs(collectMeshIds(rootObj) or {}) do
+        if State.LearnedMeshIds[mId] then
+            local conf = State.AI.FeatureConfidence.Mesh[mId] or 0.85
+            score += math.floor(45 * conf)
+            strongSignalCount += 1
+            table.insert(reasons, "Mesh")
+            break
+        end
+    end
+
+    -- 2. Öğrenilmiş Prompt Metni kontrolü
+    if #objTxt >= 3 and State.LearnedPromptTexts[objTxt] then
+        local conf = State.AI.FeatureConfidence.Prompt[objTxt] or 0.8
+        score += math.floor(32 * conf)
+        strongSignalCount += 1
+        table.insert(reasons, "PromptObj")
+    elseif #actTxt >= 4 and State.LearnedPromptTexts[actTxt] then
+        local conf = State.AI.FeatureConfidence.Prompt[actTxt] or 0.7
+        score += math.floor(24 * conf)
+        strongSignalCount += 1
+        table.insert(reasons, "PromptAct")
+    end
+
+    -- 3. Öğrenilmiş İsim kontrolü
+    if State.LearnedEvidenceNames[rLower] or State.LearnedEvidenceNames[aLower] then
+        local conf = State.AI.FeatureConfidence.Name[rLower] or State.AI.FeatureConfidence.Name[aLower] or 0.75
+        score += math.floor(26 * conf)
+        strongSignalCount += 1
+        table.insert(reasons, "İsim")
+    end
+
+    -- 4. Görsel Parmak İzi (Plastic/SmoothPlastic aşırı genellemesi kısıtlı)
+    local visSig = DetectiveAI.BuildVisualSignature(anchorPart)
+    if visSig and State.AI.FeatureConfidence.Visual[visSig] then
+        local isCommonMat = anchorPart.Material == Enum.Material.Plastic
+            or anchorPart.Material == Enum.Material.SmoothPlastic
+        if strongSignalCount > 0 or not isCommonMat then
+            local maxWeight = isCommonMat and 8 or 16
+            score += math.floor(maxWeight * State.AI.FeatureConfidence.Visual[visSig])
+            table.insert(reasons, "Görsel")
+        end
+    end
+
+    -- 5. Kara liste & yumuşak tuzak cezaları
+    if matchesKeyword(combined, CONFIG.PromptBlacklist)
+        or matchesKeyword(rLower .. " " .. aLower, CONFIG.NonEvidencePropBlacklist) then
+        score -= 70
+        table.insert(reasons, "Blacklist(-)")
+    end
+
+    if matchesKeyword(combined, AI_CONFIG.SoftTrapKeywords) then
+        score -= 40
+        table.insert(reasons, "Tuzak(-)")
+    end
+
+    return score, table.concat(reasons, "+")
+end
+
+-- Devriye sonucu AI ısı haritasını güncelle
+function DetectiveAI.RecordZoneVisit(zone, foundCount)
+    if not zone or not zone.Key then return end
+    local stat = DetectiveAI.GetOrCreateZoneStat(zone.Key)
+    State.AI.TotalVisits += 1
+    stat.Visits += 1
+    stat.LastVisited = os.clock()
+
+    if (foundCount or 0) > 0 then
+        stat.Hits += 1
+        stat.TotalFound += foundCount
+    else
+        stat.Misses += 1
+    end
+end
+
+-- UCB1 + Kat Farkı + Tekne Güzergahı ile bir sonraki en akıllı devriye odasını seç
+function DetectiveAI.SelectNextPatrolZone(currentPos, boatPos, inventoryFillRatio)
+    if #State.PatrolZones == 0 then return nil, 0 end
+
+    local now = os.clock()
+    local totalVisits = math.max(State.AI.TotalVisits, 1)
+    local fill = math.clamp(inventoryFillRatio or 0, 0, 1)
+
+    local bestZone = nil
+    local bestScore = -math.huge
+
+    for _, zone in ipairs(State.PatrolZones) do
+        local stat = DetectiveAI.GetOrCreateZoneStat(zone.Key)
+
+        local hitRate = (stat.Hits + 1) / (stat.Visits + 2)
+        local ucbBonus = 0.65 * math.sqrt(math.log(totalVisits + 2) / (stat.Visits + 1))
+
+        local elapsed = stat.LastVisited > 0 and (now - stat.LastVisited) or 120
+        local stalenessBonus = math.min(elapsed / 90, 1.0) * 0.45
+
+        local densityBonus = math.min((zone.Density or 1) * 0.06, 0.35)
+        local customBonus = zone.IsCustom and 0.25 or 0
+
+        local distPenalty = 0
+        if currentPos then
+            local delta = zone.Position - currentPos
+            local horiz = Vector2.new(delta.X, delta.Z).Magnitude
+            local vert = math.abs(delta.Y)
+            local effDist = horiz + (vert * AI_CONFIG.VerticalPatrolWeight)
+            distPenalty = math.min(effDist / 350, 0.85)
+        end
+
+        local boatRouteBonus = 0
+        if boatPos and fill >= 0.7 then
+            local boatDist = (zone.Position - boatPos).Magnitude
+            boatRouteBonus = (1 - math.min(boatDist / 300, 1)) * 0.4 * fill
+        end
+
+        local recentCooldownPenalty = (stat.LastVisited > 0 and elapsed < 12) and 1.5 or 0
+
+        local finalScore = (hitRate * 1.2)
+            + ucbBonus
+            + stalenessBonus
+            + densityBonus
+            + customBonus
+            + boatRouteBonus
+            - distPenalty
+            - recentCooldownPenalty
+
+        if finalScore > bestScore then
+            bestScore = finalScore
+            bestZone = zone
+        end
+    end
+
+    return bestZone, bestScore
+end
+
+-- Birleşik Canlı İzleyici (Tek bağlantıda hem InteractiveRegistry hem LiveAlerts besler)
+function DetectiveAI.StartLiveWatcher()
+    if State.AI.WatcherConn then
+        State.AI.WatcherConn:Disconnect()
+        State.AI.WatcherConn = nil
+    end
+    if State.AI.WatcherRemoveConn then
+        State.AI.WatcherRemoveConn:Disconnect()
+        State.AI.WatcherRemoveConn = nil
+    end
+
+    State.AI.WatcherConn = Workspace.DescendantAdded:Connect(function(desc)
+        if not isInteractableClass(desc) then return end
+
+        task.defer(function()
+            if not desc or not desc.Parent or isPlayerCharacterDescendant(desc) then return end
+            State.AI.InteractiveRegistry[desc] = true
+
+            if desc:IsA("ProximityPrompt") and isDepositPrompt(desc, true) then return end
+
+            local rootObj, anchorPart = resolveEvidenceRoot(desc)
+            if not rootObj or not anchorPart then return end
+
+            local promptObj = desc:IsA("ProximityPrompt") and desc or nil
+            local score, reason = DetectiveAI.ScoreCandidate(rootObj, anchorPart, promptObj)
+            if score >= AI_CONFIG.AlertScoreThreshold then
+                local cf = getSafeTargetCFrame(anchorPart) or getSafeTargetCFrame(rootObj)
+                if cf then
+                    State.AI.LiveAlerts[rootObj] = {
+                        Root = rootObj,
+                        Anchor = anchorPart,
+                        Prompt = promptObj,
+                        Position = cf.Position,
+                        Score = score,
+                        Reason = reason,
+                        DetectedAt = os.clock(),
+                    }
                 end
+            end
+        end)
+    end)
+
+    State.AI.WatcherRemoveConn = Workspace.DescendantRemoving:Connect(function(desc)
+        if State.AI.InteractiveRegistry[desc] then
+            State.AI.InteractiveRegistry[desc] = nil
+        end
+    end)
+end
+
+-- Etkileşim Kayıt Defteri henüz doldurulmadıysa bir kez indeksle ve ortak izleyiciyi başlat
+function DetectiveAI.EnsureInteractiveRegistry()
+    if not State.AI.RegistryPrimed then
+        State.AI.RegistryPrimed = true
+        for _, desc in ipairs(Workspace:GetDescendants()) do
+            if isInteractableClass(desc) and not isPlayerCharacterDescendant(desc) then
+                State.AI.InteractiveRegistry[desc] = true
             end
         end
     end
 
-    local boatInfo = scanAndMemorizeBoatDeposit()
-    local boatTag = "Tekne: Taranıyor"
-    if BoatMemory.ManualLocked then
-        boatTag = "Tekne: Kayıtlı"
-    elseif boatInfo then
-        boatTag = BoatMemory.Verified and "Tekne: Doğrulandı" or "Tekne: Hazır"
+    if not State.AI.WatcherConn then
+        DetectiveAI.StartLiveWatcher()
     end
-    updateUIZone(string.format("%d Oda | %s", #State.PatrolZones, boatTag))
+end
+
+-- Toplama sonucuna göre AI'ı canlı eğit (Başarı = Pekiştir, Başarısızlık = Cezalandır + Backoff)
+function DetectiveAI.RecordInteractionOutcome(evInfo, success, _reason)
+    if not evInfo or not evInfo.Object then return end
+    local rootObj = evInfo.Object
+    local anchorPart = evInfo.AnchorPart
+    local interact = evInfo.Interact
+    local isPrompt = interact and interact:IsA("ProximityPrompt")
+    local genericNames = CONFIG.GenericObjectNames or {}
+
+    if success then
+        State.CollectedCache[rootObj] = true
+        State.TempBlacklist[rootObj] = nil
+        State.AI.FailCounts[rootObj] = nil
+        State.AI.LiveAlerts[rootObj] = nil
+
+        -- Otonom Online Öğrenme
+        local rLower = string.lower(rootObj.Name)
+        local aLower = anchorPart and string.lower(anchorPart.Name) or ""
+
+        if not genericNames[rLower] and #rLower >= 2 then
+            State.LearnedEvidenceNames[rLower] = true
+            DetectiveAI.ReinforceFeature("Name", rLower, 0.22)
+        end
+        if anchorPart and not genericNames[aLower] and #aLower >= 2 then
+            State.LearnedEvidenceNames[aLower] = true
+            DetectiveAI.ReinforceFeature("Name", aLower, 0.18)
+        end
+
+        for _, mId in ipairs(collectMeshIds(rootObj) or {}) do
+            State.LearnedMeshIds[mId] = true
+            DetectiveAI.ReinforceFeature("Mesh", mId, 0.25)
+        end
+
+        if anchorPart then
+            local visSig = DetectiveAI.BuildVisualSignature(anchorPart)
+            if visSig then
+                DetectiveAI.ReinforceFeature("Visual", visSig, 0.15)
+            end
+        end
+
+        if isPrompt then
+            local objTxt = string.lower(interact.ObjectText or "")
+            local actTxt = string.lower(interact.ActionText or "")
+            if #objTxt >= 3 and not genericNames[objTxt] then
+                State.LearnedPromptTexts[objTxt] = true
+                DetectiveAI.ReinforceFeature("Prompt", objTxt, 0.22)
+            end
+            if #actTxt >= 4 and actTxt ~= "interact" and actTxt ~= "use" then
+                State.LearnedPromptTexts[actTxt] = true
+                DetectiveAI.ReinforceFeature("Prompt", actTxt, 0.15)
+            end
+        end
+
+        if evInfo.CFrame then
+            local pos = evInfo.CFrame.Position
+            for _, zone in ipairs(State.PatrolZones) do
+                if (zone.Position - pos).Magnitude <= AI_CONFIG.ZoneMergeRadius * 1.5 then
+                    DetectiveAI.RecordZoneVisit(zone, 1)
+                    break
+                end
+            end
+        end
+    else
+        -- Üstel bekleme (8sn -> 25sn -> 90sn) + tekrarlı başarısızlıkta negatif öğrenme
+        local fails = (State.AI.FailCounts[rootObj] or 0) + 1
+        State.AI.FailCounts[rootObj] = fails
+        local stepIndex = math.min(fails, #SCAN_CONFIG.BackoffSteps)
+        State.TempBlacklist[rootObj] = os.clock() + SCAN_CONFIG.BackoffSteps[stepIndex]
+
+        if fails >= 2 and not State.ForceWhitelistObjects[rootObj] then
+            local rLower = string.lower(rootObj.Name)
+            if State.AI.FeatureConfidence.Name[rLower] then
+                DetectiveAI.ReinforceFeature("Name", rLower, -0.20)
+            end
+            if isPrompt then
+                local objTxt = string.lower(interact.ObjectText or "")
+                if State.AI.FeatureConfidence.Prompt[objTxt] then
+                    DetectiveAI.ReinforceFeature("Prompt", objTxt, -0.20)
+                end
+            end
+        end
+    end
+end
+
+-- Hedef için bileşik AI Fayda Skoru (Yüksek skor = Önce toplanmalı)
+function DetectiveAI.ComputeTargetUtility(aiScore, priority, targetPos, refPos, interactObj, isLiveAlert)
+    local delta = targetPos - refPos
+    local horizDist = Vector2.new(delta.X, delta.Z).Magnitude
+    local vertDist = math.abs(delta.Y)
+
+    local effectiveDist = horizDist + (vertDist * SCAN_CONFIG.VerticalWeight)
+    local distScore = 100 / (1 + (effectiveDist / 38))
+
+    local holdPenalty = 0
+    if interactObj and interactObj:IsA("ProximityPrompt") then
+        holdPenalty = math.min((interactObj.HoldDuration or 0) * 6, 18)
+    end
+
+    local priorityBonus = (priority == 1) and 28 or ((priority == 2) and 10 or 0)
+    local liveBonus = isLiveAlert and 14 or 0
+
+    return (aiScore * 0.85) + distScore + priorityBonus + liveBonus - holdPenalty
 end
 
 -- ==========================================
--- OPTİMİZE YAKINDAKİ KANITLARI ÖĞRENME MOTORU
+-- PART 1: TEK GEÇİŞLİ ODA TARAMA & AI ÖĞRENME MOTORU
 -- ==========================================
+local function buildPatrolZones()
+    if State.AI.IsBuildingZones then return end
+    State.AI.IsBuildingZones = true
+
+    local ok, err = pcall(function()
+        table.clear(State.PatrolZones)
+        DetectiveAI.PruneExpiredAlerts()
+
+        local mergeRadiusSq = AI_CONFIG.ZoneMergeRadius * AI_CONFIG.ZoneMergeRadius
+        local pendingPrompts = {}
+
+        local function addOrMergeZone(name, pos, isCustom)
+            if not pos then return nil end
+
+            for _, existing in ipairs(State.PatrolZones) do
+                local delta = existing.Position - pos
+                if delta:Dot(delta) < mergeRadiusSq then
+                    existing.Density = (existing.Density or 1) + 1
+                    return existing
+                end
+            end
+
+            local key = DetectiveAI.MakeZoneKey(name, pos)
+            DetectiveAI.GetOrCreateZoneStat(key)
+
+            local zoneEntry = {
+                Key = key,
+                Name = name,
+                Position = pos,
+                IsCustom = isCustom == true,
+                Density = 1,
+            }
+            table.insert(State.PatrolZones, zoneEntry)
+            return zoneEntry
+        end
+
+        for _, cz in ipairs(State.CustomZones) do
+            if cz and cz.Position then
+                addOrMergeZone(cz.Name or "ÖzelBölge", cz.Position, true)
+            end
+        end
+
+        local descendants = Workspace:GetDescendants()
+        local sliceStart = os.clock()
+
+        for i = 1, #descendants do
+            if i % AI_CONFIG.ScanBatchYield == 0 and (os.clock() - sliceStart) > AI_CONFIG.MaxFrameBudget then
+                task.wait()
+                sliceStart = os.clock()
+            end
+
+            local obj = descendants[i]
+            if obj and obj.Parent and not isPlayerCharacterDescendant(obj) then
+                if isInteractableClass(obj) then
+                    State.AI.InteractiveRegistry[obj] = true
+                    if obj:IsA("ProximityPrompt") or obj:IsA("ClickDetector") then
+                        table.insert(pendingPrompts, obj)
+                    end
+                elseif obj:IsA("Model") or obj:IsA("BasePart") or obj:IsA("Folder") then
+                    local objName = obj.Name
+                    if matchesKeyword(objName, CONFIG.RoomZoneKeywords) and not matchesKeyword(objName, CONFIG.BoatNames) then
+                        local isSingleSmallProp = (obj:IsA("BasePart") and obj.Size.Magnitude < 10)
+                            or (obj:IsA("Model") and not isRoomOrMapContainer(obj))
+                        if not isSingleSmallProp then
+                            local cf = getSafeTargetCFrame(obj)
+                            if cf then
+                                addOrMergeZone(objName, cf.Position, false)
+                            end
+                        end
+                    end
+                end
+            end
+        end
+
+        State.AI.RegistryPrimed = true
+
+        for _, promptObj in ipairs(pendingPrompts) do
+            if promptObj and promptObj.Parent then
+                local rootTarget, anchorPart = resolveEvidenceRoot(promptObj)
+                if rootTarget and anchorPart then
+                    local propNames = string.lower(anchorPart.Name .. " " .. rootTarget.Name)
+                    local promptTxt = promptObj:IsA("ProximityPrompt")
+                        and string.lower((promptObj.ObjectText or "") .. " " .. (promptObj.ActionText or "") .. " " .. promptObj.Name)
+                        or string.lower(promptObj.Name)
+                    local combinedText = promptTxt .. " " .. propNames
+
+                    if not matchesKeyword(combinedText, CONFIG.PromptBlacklist)
+                        and not matchesKeyword(propNames, CONFIG.NonEvidencePropBlacklist)
+                        and not matchesKeyword(propNames, CONFIG.BoatNames) then
+                        local cf = getSafeTargetCFrame(anchorPart)
+                        if cf then
+                            addOrMergeZone("Bölge_" .. rootTarget.Name, cf.Position, false)
+                        end
+                    end
+                end
+            end
+        end
+
+        for _, zone in ipairs(State.PatrolZones) do
+            local stat = DetectiveAI.GetOrCreateZoneStat(zone.Key)
+            stat.Density = zone.Density
+        end
+
+        DetectiveAI.StartLiveWatcher()
+
+        local boatInfo = scanAndMemorizeBoatDeposit()
+        local boatTag = "Tekne: Taranıyor"
+        if BoatMemory and BoatMemory.ManualLocked then
+            boatTag = "Tekne: Kayıtlı"
+        elseif boatInfo then
+            boatTag = (BoatMemory and BoatMemory.Verified) and "Tekne: Doğrulandı" or "Tekne: Hazır"
+        end
+
+        updateUIZone(string.format("%d Oda (AI Aktif) | %s", #State.PatrolZones, boatTag))
+    end)
+
+    State.AI.IsBuildingZones = false
+    if not ok then
+        warn("[DetectiveAI] buildPatrolZones hatası:", err)
+    end
+end
+
 local function learnNearbyEvidences()
-    local _, rootPart = getCharacterParts()
+    local character, rootPart = getCharacterParts()
     if not rootPart then return end
+
+    local camera = Workspace.CurrentCamera
+    local camLook = camera and camera.CFrame.LookVector or rootPart.CFrame.LookVector
+
+    local overlapParams = OverlapParams.new()
+    overlapParams.FilterType = Enum.RaycastFilterType.Exclude
+    overlapParams.FilterDescendantsInstances = character and { character } or {}
+
+    local nearbyParts = Workspace:GetPartBoundsInRadius(rootPart.Position, AI_CONFIG.LearnRadius, overlapParams)
+    if #nearbyParts == 0 then
+        updateUIStatus("30 stud yakında öğrenilecek nesne bulunamadı.")
+        return
+    end
 
     local candidates = {}
     local seenRoots = {}
+    local inspectedModels = {}
+    local genericNames = CONFIG.GenericObjectNames or {}
 
-    for _, desc in ipairs(Workspace:GetDescendants()) do
-        if (desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector") or desc:IsA("TouchTransmitter"))
-            and not isPlayerCharacterDescendant(desc) then
-            local skipDeposit = desc:IsA("ProximityPrompt") and isDepositPrompt(desc, true)
-            if not skipDeposit then
-                local rootObj, anchorPart = resolveEvidenceRoot(desc)
-                if rootObj and anchorPart and not seenRoots[rootObj] then
-                    if not anchorPart:IsA("Seat") and not anchorPart:IsA("VehicleSeat") then
-                        local cf = getTargetCFrame(anchorPart) or getTargetCFrame(rootObj)
-                        if cf then
-                            local dist = (cf.Position - rootPart.Position).Magnitude
-                            if dist <= 30 then
-                                local promptStr = ""
-                                if desc:IsA("ProximityPrompt") then
-                                    promptStr = (desc.ObjectText or "") .. " " .. (desc.ActionText or "")
-                                end
-                                local combined = string.lower(rootObj.Name .. " " .. anchorPart.Name .. " " .. promptStr)
+    local function evaluateInteractive(desc)
+        if not isInteractableClass(desc) then return end
+        if isPlayerCharacterDescendant(desc) then return end
+        if desc:IsA("ProximityPrompt") and isDepositPrompt(desc, true) then return end
 
-                                local isHardTrap = matchesKeyword(combined, CONFIG.BoatNames)
-                                    or matchesKeyword(combined, {"door", "kapı", "coffin", "tabut", "stove", "ocak"})
+        local rootObj, anchorPart = resolveEvidenceRoot(desc)
+        if not rootObj or not anchorPart or seenRoots[rootObj] then return end
+        if anchorPart:IsA("Seat") or anchorPart:IsA("VehicleSeat") then return end
 
-                                if dist <= 6.5 or not isHardTrap then
-                                    seenRoots[rootObj] = true
-                                    table.insert(candidates, {
-                                        Root = rootObj,
-                                        Anchor = anchorPart,
-                                        Prompt = desc:IsA("ProximityPrompt") and desc or nil,
-                                        Distance = dist
-                                    })
-                                end
-                            end
-                        end
+        local cf = getSafeTargetCFrame(anchorPart) or getSafeTargetCFrame(rootObj)
+        if not cf then return end
+
+        local offset = cf.Position - rootPart.Position
+        local dist = offset.Magnitude
+        if dist > AI_CONFIG.LearnRadius then return end
+
+        local promptStr = desc:IsA("ProximityPrompt")
+            and ((desc.ObjectText or "") .. " " .. (desc.ActionText or ""))
+            or ""
+        local combined = string.lower(rootObj.Name .. " " .. anchorPart.Name .. " " .. promptStr)
+
+        if matchesKeyword(combined, CONFIG.BoatNames) then
+            return
+        end
+
+        local dir = dist > 0.01 and (offset / dist) or camLook
+        local lookDot = camLook:Dot(dir)
+
+        local isSoftTrap = matchesKeyword(combined, AI_CONFIG.SoftTrapKeywords)
+        if isSoftTrap and not (dist <= 5 and lookDot >= 0.85) then
+            return
+        end
+
+        seenRoots[rootObj] = true
+
+        local gazeBonus = lookDot > 0.45 and (lookDot * 9) or 0
+        local rankMetric = dist - gazeBonus
+
+        table.insert(candidates, {
+            Root = rootObj,
+            Anchor = anchorPart,
+            Prompt = desc:IsA("ProximityPrompt") and desc or nil,
+            Position = cf.Position,
+            Distance = dist,
+            LookDot = lookDot,
+            RankMetric = rankMetric,
+        })
+    end
+
+    for _, part in ipairs(nearbyParts) do
+        if part and part.Parent and not isPlayerCharacterDescendant(part) then
+            collectPartInteractives(part, evaluateInteractive)
+
+            local parentModel = part:FindFirstAncestorOfClass("Model")
+            if parentModel and parentModel ~= Workspace and not inspectedModels[parentModel] then
+                inspectedModels[parentModel] = true
+                local ok, extSize = pcall(function() return parentModel:GetExtentsSize() end)
+                if ok and extSize and extSize.Magnitude <= AI_CONFIG.MaxModelScanSize then
+                    for _, desc in ipairs(parentModel:GetDescendants()) do
+                        evaluateInteractive(desc)
                     end
                 end
             end
@@ -1477,21 +2129,21 @@ local function learnNearbyEvidences()
     end
 
     if #candidates == 0 then
-        updateUIStatus("30 stud yakında öğrenilecek nesne bulunamadı.")
+        updateUIStatus("30 stud yakında öğrenilecek geçerli kanıt bulunamadı.")
         return
     end
 
     table.sort(candidates, function(a, b)
-        return a.Distance < b.Distance
+        return a.RankMetric < b.RankMetric
     end)
 
-    local baseDist = candidates[1].Distance
+    local bestDist = candidates[1].Distance
     local learnedNamesList = {}
     local meshCount = 0
 
     for i = 1, math.min(#candidates, 3) do
         local item = candidates[i]
-        if item.Distance <= baseDist + 10 then
+        if item.Distance <= bestDist + 8 or item.LookDot >= 0.82 then
             local rLower = string.lower(item.Root.Name)
             local aLower = string.lower(item.Anchor.Name)
 
@@ -1499,27 +2151,45 @@ local function learnNearbyEvidences()
             State.ForceWhitelistObjects[item.Anchor] = true
             State.TempBlacklist[item.Root] = nil
             State.CollectedCache[item.Root] = nil
+            State.AI.FailCounts[item.Root] = nil
 
-            if not CONFIG.GenericObjectNames[rLower] and #rLower >= 2 then
+            if not genericNames[rLower] and #rLower >= 2 then
                 State.LearnedEvidenceNames[rLower] = true
+                DetectiveAI.ReinforceFeature("Name", rLower, 0.30)
             end
-            if not CONFIG.GenericObjectNames[aLower] and #aLower >= 2 then
+            if not genericNames[aLower] and #aLower >= 2 then
                 State.LearnedEvidenceNames[aLower] = true
+                DetectiveAI.ReinforceFeature("Name", aLower, 0.25)
             end
 
-            for _, mId in ipairs(collectMeshIds(item.Root)) do
+            for _, mId in ipairs(collectMeshIds(item.Root) or {}) do
                 State.LearnedMeshIds[mId] = true
-                meshCount = meshCount + 1
+                DetectiveAI.ReinforceFeature("Mesh", mId, 0.35)
+                meshCount += 1
+            end
+
+            local visSig = DetectiveAI.BuildVisualSignature(item.Anchor)
+            if visSig then
+                DetectiveAI.ReinforceFeature("Visual", visSig, 0.20)
             end
 
             if item.Prompt then
                 local objTxt = string.lower(item.Prompt.ObjectText or "")
                 local actTxt = string.lower(item.Prompt.ActionText or "")
-                if #objTxt >= 3 and not CONFIG.GenericObjectNames[objTxt] then
+                if #objTxt >= 3 and not genericNames[objTxt] then
                     State.LearnedPromptTexts[objTxt] = true
+                    DetectiveAI.ReinforceFeature("Prompt", objTxt, 0.30)
                 end
                 if #actTxt >= 4 and actTxt ~= "interact" and actTxt ~= "use" then
                     State.LearnedPromptTexts[actTxt] = true
+                    DetectiveAI.ReinforceFeature("Prompt", actTxt, 0.20)
+                end
+            end
+
+            for _, zone in ipairs(State.PatrolZones) do
+                if (zone.Position - item.Position).Magnitude <= AI_CONFIG.ZoneMergeRadius * 1.5 then
+                    DetectiveAI.RecordZoneVisit(zone, 1)
+                    break
                 end
             end
 
@@ -1527,18 +2197,41 @@ local function learnNearbyEvidences()
         end
     end
 
-    updateUIStatus(string.format("Öğrenildi: %s (Mesh: %d)", table.concat(learnedNamesList, ", "), meshCount))
+    updateUIStatus(string.format("AI Öğrendi: %s (Mesh: %d)", table.concat(learnedNamesList, ", "), meshCount))
 end
 
 -- ==========================================
--- KANIT TARAMA VE TOPLAMA MOTORU
+-- PART 2: KANIT DEĞERLENDİRME, TARAMA VE TOPLAMA MOTORU
 -- ==========================================
 local function evaluateEvidenceCandidate(interactObj)
-    local rootTarget, anchorPart = resolveEvidenceRoot(interactObj)
-    if not rootTarget or not anchorPart then return nil, nil end
+    if not interactObj or not interactObj.Parent then
+        return nil, nil
+    end
 
-    local blackExpiry = State.TempBlacklist[rootTarget]
-    if (blackExpiry and os.clock() < blackExpiry) or State.CollectedCache[rootTarget] then
+    if interactObj:IsA("ProximityPrompt") then
+        if not interactObj.Enabled or isDepositPrompt(interactObj, true) then
+            return nil, nil
+        end
+    elseif interactObj:IsA("ClickDetector") then
+        if interactObj.MaxActivationDistance <= 0 then
+            return nil, nil
+        end
+    end
+
+    local rootTarget, anchorPart = resolveEvidenceRoot(interactObj)
+    if not rootTarget or not anchorPart then
+        return nil, nil
+    end
+
+    if interactObj:IsA("TouchTransmitter") and anchorPart:IsA("BasePart") and not anchorPart.CanTouch then
+        return nil, nil
+    end
+
+    if DetectiveAI.IsTempBlacklisted(rootTarget) or State.CollectedCache[rootTarget] then
+        return nil, nil
+    end
+
+    if anchorPart:IsA("Seat") or anchorPart:IsA("VehicleSeat") then
         return nil, nil
     end
 
@@ -1546,23 +2239,31 @@ local function evaluateEvidenceCandidate(interactObj)
         return nil, nil
     end
 
-    local promptText = ""
-    if interactObj:IsA("ProximityPrompt") then
-        if not interactObj.Enabled or isDepositPrompt(interactObj, true) then
-            return nil, nil
-        end
-        promptText = (interactObj.ObjectText or "") .. " " .. (interactObj.ActionText or "") .. " " .. interactObj.Name
-    end
-
-    if matchesLearnedSignature(rootTarget, anchorPart, promptText) then
-        return rootTarget, anchorPart, 1
-    end
+    local isPrompt = interactObj:IsA("ProximityPrompt")
+    local promptText = isPrompt
+        and ((interactObj.ObjectText or "") .. " " .. (interactObj.ActionText or "") .. " " .. interactObj.Name)
+        or interactObj.Name
 
     local propNames = string.lower(anchorPart.Name .. " " .. rootTarget.Name)
     local lowerPrompt = string.lower(promptText)
 
+    local isWhitelisted = State.ForceWhitelistObjects[rootTarget] or State.ForceWhitelistObjects[anchorPart]
+    if not isWhitelisted then
+        if matchesKeyword(propNames, CONFIG.BoatNames) or matchesKeyword(lowerPrompt, CONFIG.BoatNames) then
+            return nil, nil
+        end
+    end
+
+    local aiScore, aiReason = DetectiveAI.ScoreCandidate(rootTarget, anchorPart, isPrompt and interactObj or nil)
+    if aiScore <= -200 then
+        return nil, nil
+    end
+
+    if isWhitelisted or matchesLearnedSignature(rootTarget, anchorPart, promptText) then
+        return rootTarget, anchorPart, 1, math.max(aiScore, 90), (aiReason ~= "" and aiReason or "Öğrenilmişİmza")
+    end
+
     if matchesKeyword(propNames, CONFIG.NonEvidencePropBlacklist)
-        or matchesKeyword(propNames, CONFIG.BoatNames)
         or matchesKeyword(lowerPrompt, CONFIG.NonEvidencePropBlacklist)
         or matchesKeyword(lowerPrompt, CONFIG.PromptBlacklist) then
         return nil, nil
@@ -1570,53 +2271,139 @@ local function evaluateEvidenceCandidate(interactObj)
 
     if matchesKeyword(propNames, CONFIG.EvidenceNames)
         or matchesKeyword(lowerPrompt, CONFIG.EvidencePromptKeywords) then
-        return rootTarget, anchorPart, 1
+        return rootTarget, anchorPart, 1, math.max(aiScore + 55, 72), "ConfigAnahtar"
     end
 
-    local isPickupAction = matchesKeyword(lowerPrompt, {
-        "collect", "take", "pick up", "pickup", "grab", "search", "inspect", "topla", "al", "incele"
-    })
-    if isPickupAction and isReasonableEvidenceSize(rootTarget) then
-        return rootTarget, anchorPart, 2
+    if aiScore >= SCAN_CONFIG.MinAIScoreForAccept and isReasonableEvidenceSize(rootTarget) then
+        local prio = aiScore >= 60 and 1 or 2
+        return rootTarget, anchorPart, prio, aiScore, aiReason
+    end
+
+    if matchesKeyword(lowerPrompt, PICKUP_ACTION_KEYWORDS) and isReasonableEvidenceSize(rootTarget) then
+        local combinedScore = math.max(aiScore + 30, 35)
+        return rootTarget, anchorPart, 2, combinedScore, "ToplamaFiili"
     end
 
     return nil, nil
 end
 
 local function scanForActiveEvidences(centerPos, maxRadius)
+    DetectiveAI.EnsureInteractiveRegistry()
+    DetectiveAI.PruneExpiredAlerts()
+
+    local character, rootPart = getCharacterParts()
+    local refPos = centerPos or (rootPart and rootPart.Position) or Vector3.zero
+
     local results = {}
     local seenObjects = {}
+    local candidateInteractives = {}
+    local addedInteractive = {}
 
-    for _, desc in ipairs(Workspace:GetDescendants()) do
-        if (desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector") or desc:IsA("TouchTransmitter"))
-            and not isPlayerCharacterDescendant(desc) then
-            local rootTarget, anchorPart, priority = evaluateEvidenceCandidate(desc)
-            if rootTarget and anchorPart and not seenObjects[rootTarget] then
-                local cf = getTargetCFrame(anchorPart) or getTargetCFrame(rootTarget)
-                if cf then
-                    if not centerPos or not maxRadius or (cf.Position - centerPos).Magnitude <= maxRadius then
-                        seenObjects[rootTarget] = true
-                        table.insert(results, {
-                            Object = rootTarget,
-                            AnchorPart = anchorPart,
-                            Interact = desc,
-                            CFrame = cf,
-                            Priority = priority
-                        })
+    local function queueInteractive(inst)
+        if inst and inst.Parent and not addedInteractive[inst] and isInteractableClass(inst) then
+            if not isPlayerCharacterDescendant(inst) then
+                addedInteractive[inst] = true
+                table.insert(candidateInteractives, inst)
+            end
+        end
+    end
+
+    -- A) Canlı Spawn Alarmlarını en önce kuyruğa ekle
+    for obj, alert in pairs(State.AI.LiveAlerts) do
+        if obj and obj.Parent and alert then
+            if alert.Prompt and alert.Prompt.Parent then
+                queueInteractive(alert.Prompt)
+            elseif alert.Anchor and alert.Anchor.Parent then
+                collectPartInteractives(alert.Anchor, queueInteractive)
+            end
+        else
+            State.AI.LiveAlerts[obj] = nil
+        end
+    end
+
+    -- B) Dar yarıçaplı tarama: C++ uzamsal sorgu + Attachment + Küçük model koruması
+    if centerPos and maxRadius and maxRadius <= SCAN_CONFIG.LocalSpatialThreshold then
+        local overlapParams = OverlapParams.new()
+        overlapParams.FilterType = Enum.RaycastFilterType.Exclude
+        overlapParams.FilterDescendantsInstances = character and { character } or {}
+
+        local nearbyParts = Workspace:GetPartBoundsInRadius(centerPos, maxRadius, overlapParams)
+        local inspectedModels = {}
+
+        for _, part in ipairs(nearbyParts) do
+            if part and part.Parent and not isPlayerCharacterDescendant(part) then
+                collectPartInteractives(part, queueInteractive)
+
+                local model = part:FindFirstAncestorOfClass("Model")
+                if model and model ~= Workspace and not inspectedModels[model] then
+                    inspectedModels[model] = true
+                    local ok, extSize = pcall(function() return model:GetExtentsSize() end)
+                    if ok and extSize and extSize.Magnitude <= AI_CONFIG.MaxModelScanSize then
+                        for _, desc in ipairs(model:GetDescendants()) do
+                            queueInteractive(desc)
+                        end
                     end
+                end
+            end
+        end
+    else
+        -- C) Geniş/Tüm harita taraması: Sıfır-lag InteractiveRegistry
+        for inst in pairs(State.AI.InteractiveRegistry) do
+            if inst and inst.Parent then
+                queueInteractive(inst)
+            else
+                State.AI.InteractiveRegistry[inst] = nil
+            end
+        end
+    end
+
+    local maxRadiusSq = (maxRadius and maxRadius > 0) and (maxRadius * maxRadius) or nil
+
+    for _, desc in ipairs(candidateInteractives) do
+        local rootTarget, anchorPart, priority, aiScore, aiReason = evaluateEvidenceCandidate(desc)
+        if rootTarget and anchorPart and not seenObjects[rootTarget] then
+            local cf = getSafeTargetCFrame(anchorPart) or getSafeTargetCFrame(rootTarget)
+            if cf then
+                local inBounds = true
+                if centerPos and maxRadiusSq then
+                    local d = cf.Position - centerPos
+                    inBounds = d:Dot(d) <= maxRadiusSq
+                end
+
+                if inBounds then
+                    seenObjects[rootTarget] = true
+                    local isLive = State.AI.LiveAlerts[rootTarget] ~= nil
+                    local utility = DetectiveAI.ComputeTargetUtility(
+                        aiScore or 40,
+                        priority or 2,
+                        cf.Position,
+                        refPos,
+                        desc,
+                        isLive
+                    )
+
+                    table.insert(results, {
+                        Object = rootTarget,
+                        AnchorPart = anchorPart,
+                        Interact = desc,
+                        CFrame = cf,
+                        Priority = priority or 2,
+                        AIScore = aiScore or 40,
+                        AIReason = aiReason or "",
+                        UtilityScore = utility,
+                        Distance = (cf.Position - refPos).Magnitude,
+                        IsLiveAlert = isLive,
+                    })
                 end
             end
         end
     end
 
-    local _, rootPart = getCharacterParts()
-    local refPos = centerPos or (rootPart and rootPart.Position) or Vector3.zero
-
     table.sort(results, function(a, b)
-        if a.Priority ~= b.Priority then
-            return a.Priority < b.Priority
+        if math.abs(a.UtilityScore - b.UtilityScore) > 0.5 then
+            return a.UtilityScore > b.UtilityScore
         end
-        return (a.CFrame.Position - refPos).Magnitude < (b.CFrame.Position - refPos).Magnitude
+        return a.Distance < b.Distance
     end)
 
     return results
@@ -1628,62 +2415,544 @@ local function triggerAndVerifyEvidence(evInfo)
         return false
     end
 
-    local prevGuiCount = getBackpackGuiCount()
     local interact = evInfo.Interact
+    if not interact or not interact.Parent then
+        return false
+    end
 
+    local localPlayer = Players.LocalPlayer
+    local backpack = localPlayer and localPlayer:FindFirstChildOfClass("Backpack")
+    local prevGuiCount = getBackpackGuiCount()
+    local prevBackpackCount = backpack and #backpack:GetChildren() or nil
+
+    local verified = false
+    local verifyReason = nil
+    local connections = {}
+
+    local function markVerified(reason)
+        if not verified then
+            verified = true
+            verifyReason = reason
+        end
+    end
+
+    local function cleanupConnections()
+        for _, conn in ipairs(connections) do
+            pcall(function() conn:Disconnect() end)
+        end
+        table.clear(connections)
+    end
+
+    pcall(function()
+        table.insert(connections, evInfo.Object.AncestryChanged:Connect(function(_, newParent)
+            if not newParent then
+                markVerified("ObjectRemoved")
+            end
+        end))
+        table.insert(connections, interact.AncestryChanged:Connect(function(_, newParent)
+            if not newParent then
+                markVerified("InteractRemoved")
+            end
+        end))
+        if interact:IsA("ProximityPrompt") then
+            table.insert(connections, interact.Triggered:Connect(function(triggerPlayer)
+                if not localPlayer or triggerPlayer == localPlayer then
+                    markVerified("PromptTriggered")
+                end
+            end))
+            table.insert(connections, interact:GetPropertyChangedSignal("Enabled"):Connect(function()
+                if not interact.Enabled then
+                    markVerified("PromptDisabled")
+                end
+            end))
+        end
+        if backpack then
+            table.insert(connections, backpack.ChildAdded:Connect(function()
+                markVerified("BackpackItemAdded")
+            end))
+        end
+    end)
+
+    local function checkVerifiedNow()
+        if verified then return true end
+
+        local newGuiCount = getBackpackGuiCount()
+        if prevGuiCount and newGuiCount and newGuiCount > prevGuiCount then
+            markVerified("GuiCountIncreased")
+            return true
+        end
+
+        if backpack and prevBackpackCount and #backpack:GetChildren() > prevBackpackCount then
+            markVerified("BackpackCountIncreased")
+            return true
+        end
+
+        if not interact.Parent or (interact:IsA("ProximityPrompt") and not interact.Enabled) then
+            markVerified("InteractGoneOrDisabled")
+            return true
+        end
+
+        if not evInfo.Object.Parent or not isPartOrModelVisible(evInfo.Object, interact) then
+            markVerified("ObjectGoneOrHidden")
+            return true
+        end
+
+        return false
+    end
+
+    local function waitForVerification(maxWait)
+        local deadline = os.clock() + maxWait
+        while os.clock() < deadline do
+            if checkVerifiedNow() then
+                return true
+            end
+            task.wait(SCAN_CONFIG.VerifyPollStep)
+        end
+        return checkVerifiedNow()
+    end
+
+    -- 1. PROXIMITY PROMPT (Adaptif Yöntem Seçimi)
     if interact:IsA("ProximityPrompt") and interact.Parent and interact.Enabled then
         local holdTime = interact.HoldDuration or 0
+        local origLOS, origMaxDist
+
         pcall(function()
+            origLOS = interact.RequiresLineOfSight
+            origMaxDist = interact.MaxActivationDistance
             interact.RequiresLineOfSight = false
-            interact.MaxActivationDistance = math.max(interact.MaxActivationDistance, 18)
+            interact.MaxActivationDistance = math.max(origMaxDist, 18)
         end)
-        pcall(function()
-            if typeof(fireproximityprompt) == "function" then
+
+        local hasFirePrompt = typeof(fireproximityprompt) == "function"
+        local stats = State.AI.TriggerStats
+        local fireRate = stats.FireSuccess / (stats.FireSuccess + stats.FireFail + 1)
+        local holdRate = stats.HoldSuccess / (stats.HoldSuccess + stats.HoldFail + 1)
+        local preferFireFirst = hasFirePrompt and (fireRate >= holdRate - 0.15)
+
+        local function tryFirePrompt()
+            if not hasFirePrompt or not interact.Parent or not interact.Enabled then return false end
+            pcall(function()
                 fireproximityprompt(interact)
+            end)
+            if waitForVerification(SCAN_CONFIG.PrimaryTriggerWait) then
+                stats.FireSuccess += 1
+                return true
             end
-        end)
+            stats.FireFail += 1
+            return false
+        end
+
+        local function tryHoldPrompt()
+            if not interact.Parent or not interact.Enabled then return false end
+            pcall(function()
+                interact:InputHoldBegin()
+            end)
+
+            local holdWait = holdTime > 0 and (holdTime + 0.14) or 0.12
+            local earlyOk = waitForVerification(holdWait)
+
+            pcall(function()
+                interact:InputHoldEnd()
+            end)
+
+            if earlyOk or waitForVerification(0.22) then
+                stats.HoldSuccess += 1
+                return true
+            end
+            stats.HoldFail += 1
+            return false
+        end
+
+        if preferFireFirst then
+            if not tryFirePrompt() then
+                tryHoldPrompt()
+            end
+        else
+            if not tryHoldPrompt() then
+                tryFirePrompt()
+            end
+        end
+
         pcall(function()
-            interact:InputHoldBegin()
-            if holdTime > 0 then
-                task.wait(holdTime + 0.15)
-            else
-                task.wait(0.12)
+            if interact and interact.Parent and origLOS ~= nil then
+                interact.RequiresLineOfSight = origLOS
+                interact.MaxActivationDistance = origMaxDist
             end
-            interact:InputHoldEnd()
         end)
+
+    -- 2. CLICK DETECTOR
     elseif interact:IsA("ClickDetector") and interact.Parent then
         pcall(function()
             if typeof(fireclickdetector) == "function" then
                 fireclickdetector(interact)
             end
         end)
-    elseif interact:IsA("TouchTransmitter") and evInfo.AnchorPart:IsA("BasePart") then
-        pcall(function()
-            if typeof(firetouchinterest) == "function" then
+        waitForVerification(SCAN_CONFIG.VerifyMaxWait)
+
+    -- 3. TOUCH TRANSMITTER (Güvenli Temas)
+    elseif interact:IsA("TouchTransmitter") and evInfo.AnchorPart and evInfo.AnchorPart:IsA("BasePart") then
+        if typeof(firetouchinterest) == "function" then
+            pcall(function()
                 firetouchinterest(rootPart, evInfo.AnchorPart, 0)
-                task.wait(0.1)
+                task.wait(0.08)
                 firetouchinterest(rootPart, evInfo.AnchorPart, 1)
-            else
-                rootPart.CFrame = evInfo.AnchorPart.CFrame
-            end
-        end)
+            end)
+        else
+            local savedCF = rootPart.CFrame
+            pcall(function()
+                rootPart.CFrame = CFrame.new(evInfo.AnchorPart.Position + Vector3.new(0, 1.5, 0))
+                task.wait(0.12)
+                if rootPart and rootPart.Parent then
+                    rootPart.CFrame = savedCF
+                end
+            end)
+        end
+        waitForVerification(SCAN_CONFIG.VerifyMaxWait)
     end
 
-    task.wait(0.22)
-
-    local newGuiCount = getBackpackGuiCount()
-    if prevGuiCount and newGuiCount and newGuiCount > prevGuiCount then
-        return true
-    end
-    if not interact.Parent or (interact:IsA("ProximityPrompt") and not interact.Enabled) then
-        return true
-    end
-    if not evInfo.Object.Parent or not isPartOrModelVisible(evInfo.Object, interact) then
-        return true
+    if not verified then
+        waitForVerification(0.15)
     end
 
-    return false
+    cleanupConnections()
+    DetectiveAI.RecordInteractionOutcome(evInfo, verified, verifyReason)
+
+    return verified
 end
+
+-- ==========================================
+-- PART 3: DETECTIVE AI JSON KALICI HAFIZA MOTORU
+-- ==========================================
+local HttpService = game:GetService("HttpService")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local PERSIST_CONFIG = {
+    SchemaVersion = 1,
+    AutoSaveDebounce = 5,         -- Değişiklik sonrası bekleme süresi (sn)
+    MinSaveInterval = 12,         -- İki kayıt arası minimum süre (sn)
+    MaxZones = 150,               -- JSON şişmesini önlemek için maksimum oda kaydı
+    MaxFeaturesPerBucket = 200,   -- Özellik kategorisi başına üst limit
+    RemoteName = "DetectiveAI_MemorySync",
+}
+
+State.AI.SaveDirty = false
+State.AI.SaveScheduled = false
+State.AI.LastSaveTime = 0
+State.AI.StorageAdapter = State.AI.StorageAdapter or nil
+
+-- Ondalık sayıyı 3 basamağa yuvarla (JSON boyutunu küçültür)
+local function round3(n)
+    return math.floor(n * 1000 + 0.5) / 1000
+end
+
+-- Sözlüğü (set) üst limitli temiz string dizisine çevir
+local function setToBoundedArray(setTbl, limit)
+    local out = {}
+    if type(setTbl) ~= "table" then return out end
+    for key, val in pairs(setTbl) do
+        if val == true and type(key) == "string" and #key > 0 then
+            table.insert(out, key)
+            if #out >= limit then break end
+        end
+    end
+    table.sort(out)
+    return out
+end
+
+-- Özellik güven sözlüğünü en yüksek güvenli kayıtlara göre kırp ve yuvarla
+local function pruneConfidenceBucket(bucket, limit)
+    local entries = {}
+    if type(bucket) ~= "table" then return {} end
+
+    for key, score in pairs(bucket) do
+        if type(key) == "string" and type(score) == "number" then
+            table.insert(entries, { k = key, v = math.clamp(score, 0.05, 1.0) })
+        end
+    end
+
+    table.sort(entries, function(a, b)
+        return a.v > b.v
+    end)
+
+    local out = {}
+    for i = 1, math.min(#entries, limit) do
+        out[entries[i].k] = round3(entries[i].v)
+    end
+    return out
+end
+
+-- Isı haritasını en aktif/verimli odalara göre kırp (os.clock tabanlı LastVisited hariç)
+local function serializeZoneStats(zoneStats, limit)
+    local entries = {}
+    if type(zoneStats) ~= "table" then return {} end
+
+    for key, stat in pairs(zoneStats) do
+        if type(key) == "string" and type(stat) == "table" then
+            local visits = math.max(0, math.floor(tonumber(stat.Visits) or 0))
+            local hits = math.max(0, math.floor(tonumber(stat.Hits) or 0))
+            local weight = (hits * 3) + visits
+            table.insert(entries, {
+                key = key,
+                weight = weight,
+                data = {
+                    Visits = visits,
+                    Hits = hits,
+                    Misses = math.max(0, math.floor(tonumber(stat.Misses) or 0)),
+                    TotalFound = math.max(0, math.floor(tonumber(stat.TotalFound) or 0)),
+                    Density = math.max(1, math.floor(tonumber(stat.Density) or 1)),
+                },
+            })
+        end
+    end
+
+    table.sort(entries, function(a, b)
+        return a.weight > b.weight
+    end)
+
+    local out = {}
+    for i = 1, math.min(#entries, limit) do
+        out[entries[i].key] = entries[i].data
+    end
+    return out
+end
+
+-- 1. AI Hafızasını JSON-Güvenli Tabloya Dönüştür
+function DetectiveAI.ExportMemoryTable()
+    local fc = State.AI.FeatureConfidence or {}
+    return {
+        SchemaVersion = PERSIST_CONFIG.SchemaVersion,
+        PlaceId = game.PlaceId,
+        SavedAt = os.time(),
+        Learned = {
+            Names = setToBoundedArray(State.LearnedEvidenceNames, PERSIST_CONFIG.MaxFeaturesPerBucket),
+            Meshes = setToBoundedArray(State.LearnedMeshIds, PERSIST_CONFIG.MaxFeaturesPerBucket),
+            Prompts = setToBoundedArray(State.LearnedPromptTexts, PERSIST_CONFIG.MaxFeaturesPerBucket),
+        },
+        FeatureConfidence = {
+            Mesh = pruneConfidenceBucket(fc.Mesh, PERSIST_CONFIG.MaxFeaturesPerBucket),
+            Name = pruneConfidenceBucket(fc.Name, PERSIST_CONFIG.MaxFeaturesPerBucket),
+            Prompt = pruneConfidenceBucket(fc.Prompt, PERSIST_CONFIG.MaxFeaturesPerBucket),
+            Visual = pruneConfidenceBucket(fc.Visual, PERSIST_CONFIG.MaxFeaturesPerBucket),
+        },
+        Heatmap = {
+            TotalVisits = math.max(0, math.floor(tonumber(State.AI.TotalVisits) or 0)),
+            ZoneStats = serializeZoneStats(State.AI.ZoneStats, PERSIST_CONFIG.MaxZones),
+        },
+    }
+end
+
+-- 2. JSON Metnine Çevir
+function DetectiveAI.SerializeMemory()
+    local payload = DetectiveAI.ExportMemoryTable()
+    local ok, encoded = pcall(HttpService.JSONEncode, HttpService, payload)
+    if not ok then
+        warn("[DetectiveAI] JSONEncode hatası:", encoded)
+        return nil
+    end
+    return encoded
+end
+
+-- 3. JSON Tablosunu Doğrulayarak Mevcut Hafızayla Birleştir
+function DetectiveAI.ImportMemoryTable(data)
+    if type(data) ~= "table" then
+        return false, "Geçersiz veri formatı"
+    end
+    if data.SchemaVersion and data.SchemaVersion ~= PERSIST_CONFIG.SchemaVersion then
+        return false, "Uyumsuz şema sürümü"
+    end
+
+    local loadedSignatures = 0
+    local loadedZones = 0
+
+    -- Öğrenilmiş kanıt listelerini yükle
+    if type(data.Learned) == "table" then
+        local function loadSet(srcArray, dstSet)
+            if type(srcArray) ~= "table" then return end
+            for _, item in ipairs(srcArray) do
+                if type(item) == "string" and #item > 0 then
+                    dstSet[item] = true
+                    loadedSignatures += 1
+                end
+            end
+        end
+
+        loadSet(data.Learned.Names, State.LearnedEvidenceNames)
+        loadSet(data.Learned.Meshes, State.LearnedMeshIds)
+        loadSet(data.Learned.Prompts, State.LearnedPromptTexts)
+    end
+
+    -- Özellik güven skorlarını yükle
+    if type(data.FeatureConfidence) == "table" then
+        for _, bucketName in ipairs({ "Mesh", "Name", "Prompt", "Visual" }) do
+            local srcBucket = data.FeatureConfidence[bucketName]
+            local dstBucket = State.AI.FeatureConfidence[bucketName]
+            if type(srcBucket) == "table" and type(dstBucket) == "table" then
+                for key, val in pairs(srcBucket) do
+                    if type(key) == "string" and type(val) == "number" then
+                        dstBucket[key] = math.clamp(val, 0.05, 1.0)
+                    end
+                end
+            end
+        end
+    end
+
+    -- Oda ısı haritasını yükle (LastVisited yeni oturum için 0 yapılır)
+    if type(data.Heatmap) == "table" then
+        if type(data.Heatmap.TotalVisits) == "number" then
+            State.AI.TotalVisits = math.max(State.AI.TotalVisits, math.floor(data.Heatmap.TotalVisits))
+        end
+
+        if type(data.Heatmap.ZoneStats) == "table" then
+            for zoneKey, stat in pairs(data.Heatmap.ZoneStats) do
+                if type(zoneKey) == "string" and type(stat) == "table" then
+                    State.AI.ZoneStats[zoneKey] = {
+                        Visits = math.max(0, math.floor(tonumber(stat.Visits) or 0)),
+                        Hits = math.max(0, math.floor(tonumber(stat.Hits) or 0)),
+                        Misses = math.max(0, math.floor(tonumber(stat.Misses) or 0)),
+                        TotalFound = math.max(0, math.floor(tonumber(stat.TotalFound) or 0)),
+                        Density = math.max(1, math.floor(tonumber(stat.Density) or 1)),
+                        LastVisited = 0,
+                    }
+                    loadedZones += 1
+                end
+            end
+        end
+    end
+
+    return true, string.format("%d imza, %d oda ısı kaydı yüklendi", loadedSignatures, loadedZones)
+end
+
+-- 4. JSON Metninden Yükle
+function DetectiveAI.DeserializeMemory(rawJson)
+    if type(rawJson) ~= "string" or #rawJson < 2 then
+        return false, "Boş JSON"
+    end
+    local ok, decoded = pcall(HttpService.JSONDecode, HttpService, rawJson)
+    if not ok then
+        warn("[DetectiveAI] JSONDecode hatası:", decoded)
+        return false, "Bozuk JSON"
+    end
+    return DetectiveAI.ImportMemoryTable(decoded)
+end
+
+-- ==========================================
+-- DEPOLAMA ADAPTÖRÜ (VARSAYILAN: ROBLOX SERVER REMOTE)
+-- ==========================================
+local function getDefaultRemoteAdapter()
+    local remote = ReplicatedStorage:FindFirstChild(PERSIST_CONFIG.RemoteName)
+    if not (remote and remote:IsA("RemoteFunction")) then
+        return nil
+    end
+
+    return {
+        Read = function()
+            local ok, res = pcall(function()
+                return remote:InvokeServer("Load")
+            end)
+            return ok and res or nil
+        end,
+        Write = function(jsonStr)
+            local ok, res = pcall(function()
+                return remote:InvokeServer("Save", jsonStr)
+            end)
+            return ok and res == true
+        end,
+    }
+end
+
+-- İstersen kendi Read/Write fonksiyonlarını (ör. Studio Plugin veya özel depolama) bağlayabilirsin
+function DetectiveAI.SetStorageAdapter(adapter)
+    State.AI.StorageAdapter = adapter
+end
+
+local function resolveAdapter()
+    return State.AI.StorageAdapter or getDefaultRemoteAdapter()
+end
+
+-- Hemen kaydet
+function DetectiveAI.FlushSave()
+    local adapter = resolveAdapter()
+    if not adapter or type(adapter.Write) ~= "function" then
+        return false, "Depolama adaptörü bulunamadı"
+    end
+
+    local jsonStr = DetectiveAI.SerializeMemory()
+    if not jsonStr then
+        return false, "JSON üretilemedi"
+    end
+
+    local saved = adapter.Write(jsonStr)
+    if saved then
+        State.AI.SaveDirty = false
+        State.AI.LastSaveTime = os.clock()
+        return true, "Kaydedildi"
+    end
+    return false, "Yazma başarısız"
+end
+
+-- Gecikmeli & birleşik otomatik kayıt tetikleyici
+function DetectiveAI.RequestSave()
+    State.AI.SaveDirty = true
+    if State.AI.SaveScheduled then return end
+    State.AI.SaveScheduled = true
+
+    task.delay(PERSIST_CONFIG.AutoSaveDebounce, function()
+        State.AI.SaveScheduled = false
+        if not State.AI.SaveDirty then return end
+
+        local elapsed = os.clock() - State.AI.LastSaveTime
+        if elapsed < PERSIST_CONFIG.MinSaveInterval then
+            task.wait(PERSIST_CONFIG.MinSaveInterval - elapsed)
+        end
+
+        if State.AI.SaveDirty then
+            DetectiveAI.FlushSave()
+        end
+    end)
+end
+
+-- Oturum açılışında otomatik yükle
+function DetectiveAI.LoadMemoryFromStorage()
+    local adapter = resolveAdapter()
+    if not adapter or type(adapter.Read) ~= "function" then
+        return false, "Depolama adaptörü yok (yalnızca oturum içi hafıza aktif)"
+    end
+
+    local rawJson = adapter.Read()
+    if not rawJson then
+        return false, "Önceki oturum kaydı bulunamadı (temiz başlangıç)"
+    end
+
+    local ok, msg = DetectiveAI.DeserializeMemory(rawJson)
+    if ok and typeof(updateUIStatus) == "function" then
+        updateUIStatus("AI Hafıza: " .. msg)
+    end
+    return ok, msg
+end
+
+-- ==========================================
+-- OTOMATİK KAYIT KANCALARI (PART 1 & PART 2 ENTEGRASYONU)
+-- ==========================================
+-- AI yeni bir özellik öğrendiğinde veya oda ısı haritasını güncellediğinde otomatik kayıt ister
+local _origReinforceFeature = DetectiveAI.ReinforceFeature
+function DetectiveAI.ReinforceFeature(bucketName, key, delta)
+    _origReinforceFeature(bucketName, key, delta)
+    DetectiveAI.RequestSave()
+end
+
+local _origRecordZoneVisit = DetectiveAI.RecordZoneVisit
+function DetectiveAI.RecordZoneVisit(zone, foundCount)
+    _origRecordZoneVisit(zone, foundCount)
+    -- Boş ziyaretleri de kaydeder ama özellikle kanıt bulunduğunda ısı haritası kalıcı olur
+    if (foundCount or 0) > 0 or (State.AI.TotalVisits % 5 == 0) then
+        DetectiveAI.RequestSave()
+    end
+end
+
+-- Script başladığında önceki oturumun AI hafızasını otomatik yükle
+task.spawn(function()
+    DetectiveAI.LoadMemoryFromStorage()
+end)
 
 -- ==========================================
 -- BUTON BAĞLANTILARI
