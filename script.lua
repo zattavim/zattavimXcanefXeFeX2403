@@ -144,7 +144,7 @@ local BoatMemory = {
 }
 
 -- ==========================================
--- 1. SERVİSLER, GÜVENLİ BAĞLAM VE ÖNBELLEKLER
+-- 1. SERVİSLER, OTURUM TEMİZLİĞİ, CONFIG VE GÜVENLİ UI BAĞLAMI
 -- ==========================================
 local Players = Players or game:GetService("Players")
 local RunService = RunService or game:GetService("RunService")
@@ -158,7 +158,8 @@ local CoreGui = CoreGui or game:GetService("CoreGui")
 local LocalPlayer = LocalPlayer or Players.LocalPlayer
 
 local genv = genv or (typeof(getgenv) == "function" and getgenv()) or _G
-CONFIG = CONFIG or {
+
+local DEFAULT_CONFIG = {
     TargetEvidenceCount = 5,
     MovementMode = "Tween",
     TweenSpeed = 48,
@@ -167,16 +168,105 @@ CONFIG = CONFIG or {
     RetryInteractCount = 3,
     ZoneScanRadius = 65,
     MaxUnknownPropSize = 12,
-    RoomZoneKeywords = {},
-    BoatNames = {},
-    PromptBlacklist = {},
-    NonEvidencePropBlacklist = {},
-    EvidenceNames = {},
-    EvidencePromptKeywords = {},
-    GenericObjectNames = {},
+    RoomZoneKeywords = {
+        "room", "dorm", "dorms", "hall", "hallway", "corridor", "kitchen", "office",
+        "med", "medical", "infirmary", "clinic", "bath", "bathroom", "storage",
+        "lab", "laboratory", "control", "security", "lobby", "cafe", "cafeteria",
+        "dining", "bedroom", "cell", "guard", "locker", "stairs", "vip", "arena",
+        "dock", "pier", "cabin", "garage", "basement", "attic", "ward", "library",
+        "oda", "koridor", "mutfak", "yatakhane", "depo", "ofis", "revir",
+    },
+    BoatNames = {
+        "boat", "ship", "yacht", "raft", "ferry", "vessel", "jetski",
+        "dinghy", "detectiveboat", "coastguard", "tekne", "gemi", "bot",
+    },
+    PromptBlacklist = {
+        "sit", "drive", "steer", "pilot", "seat", "sleep", "lie", "open door",
+        "close door", "lock", "unlock", "lobby", "facility", "elevator", "lift",
+        "deposit", "deliver", "turn in", "dropoff", "stash", "submit",
+        "shop", "buy", "sell", "upgrade", "teleport", "leave", "exit", "respawn",
+        "otur", "sür", "kapı", "asansör", "teslim",
+    },
+    NonEvidencePropBlacklist = {
+        "door", "kapı", "chair", "sandalye", "bench", "bed", "yatak", "sofa",
+        "couch", "seat", "vehicleseat", "elevator", "lift", "stairs", "ladder",
+        "vending", "trash", "bin", "sink", "toilet", "shower", "lamp", "light",
+        "switch", "vent", "gate", "fence", "wall", "floor", "ceiling", "window",
+        "coffin", "tabut", "stove", "ocak", "fridge", "table", "desk",
+    },
+    EvidenceNames = {
+        "evidence", "clue", "file", "folder", "document", "doc", "paper", "note",
+        "letter", "dossier", "report", "photo", "picture", "camera", "phone",
+        "usb", "drive", "tape", "cassette", "disk", "keycard", "card", "badge",
+        "id", "wallet", "knife", "weapon", "blood", "fingerprint", "print",
+        "sample", "vial", "syringe", "pill", "mask", "diary", "journal", "book",
+        "log", "clipboard", "blueprint", "map", "record", "intel", "secret",
+        "kanıt", "kanit", "ipucu", "belge", "dosya", "not", "fotoğraf", "bıçak",
+    },
+    EvidencePromptKeywords = {
+        "collect", "take", "pick up", "pickup", "grab", "gather", "claim",
+        "inspect", "investigate", "examine", "analyze", "search", "evidence",
+        "clue", "intel", "document", "file", "topla", "al", "incele", "kanıt", "ipucu",
+    },
+    GenericObjectNames = {
+        part = true, meshpart = true, unionoperation = true, model = true,
+        handle = true, main = true, base = true, root = true, primary = true,
+        hitbox = true, interact = true, prompt = true, attachment = true,
+        prop = true, object = true, item = true, mesh = true, trigger = true,
+    },
 }
+
+CONFIG = CONFIG or {}
+for k, defaultVal in pairs(DEFAULT_CONFIG) do
+    local current = CONFIG[k]
+    if current == nil then
+        if type(defaultVal) == "table" then
+            local copy = {}
+            for dk, dv in pairs(defaultVal) do
+                copy[dk] = dv
+            end
+            CONFIG[k] = copy
+        else
+            CONFIG[k] = defaultVal
+        end
+    elseif type(defaultVal) == "table" and type(current) == "table" and next(current) == nil then
+        for dk, dv in pairs(defaultVal) do
+            current[dk] = dv
+        end
+    end
+end
+
 State = State or {}
 BoatMemory = BoatMemory or {}
+
+-- Yeniden çalıştırmada önceki oturumun döngülerini ve bağlantılarını temizle
+State.SessionToken = (State.SessionToken or 0) + 1
+local CURRENT_SESSION_TOKEN = State.SessionToken
+
+if type(State.Connections) == "table" then
+    for i = #State.Connections, 1, -1 do
+        pcall(function() State.Connections[i]:Disconnect() end)
+        State.Connections[i] = nil
+    end
+end
+if State.AI then
+    if State.AI.WatcherConn then
+        pcall(function() State.AI.WatcherConn:Disconnect() end)
+        State.AI.WatcherConn = nil
+    end
+    if State.AI.WatcherRemoveConn then
+        pcall(function() State.AI.WatcherRemoveConn:Disconnect() end)
+        State.AI.WatcherRemoveConn = nil
+    end
+end
+if State.PatrolThread then
+    pcall(task.cancel, State.PatrolThread)
+    State.PatrolThread = nil
+end
+if State.CooldownThread then
+    pcall(task.cancel, State.CooldownThread)
+    State.CooldownThread = nil
+end
 
 local function ensureWeakKeyTable(tbl)
     if type(tbl) ~= "table" then
@@ -188,7 +278,7 @@ local function ensureWeakKeyTable(tbl)
     return tbl
 end
 
-State.Connections = State.Connections or {}
+State.Connections = {}
 State.PatrolZones = State.PatrolZones or {}
 State.CustomZones = State.CustomZones or {}
 State.LearnedEvidenceNames = State.LearnedEvidenceNames or {}
@@ -197,21 +287,28 @@ State.LearnedPromptTexts = State.LearnedPromptTexts or {}
 State.ForceWhitelistObjects = ensureWeakKeyTable(State.ForceWhitelistObjects)
 State.TempBlacklist = ensureWeakKeyTable(State.TempBlacklist)
 State.CollectedCache = ensureWeakKeyTable(State.CollectedCache)
+State.CountedEvidenceObjects = ensureWeakKeyTable(State.CountedEvidenceObjects)
 State.CurrentCollected = State.CurrentCollected or 0
+State.VerifiedCollected = State.VerifiedCollected or 0
 State.CurrentZoneIndex = State.CurrentZoneIndex or 1
 State.LoopRunning = false
-State.PatrolToken = State.PatrolToken or 0
+State.PatrolToken = (State.PatrolToken or 0) + 1
 State.PatrolThread = nil
 State.IsMovingOrInteracting = false
 State.WasNoclipping = false
+State.ActiveTween = nil
 
 State.CooldownRefreshing = false
-State.CooldownToken = State.CooldownToken or 0
+State.CooldownToken = (State.CooldownToken or 0) + 1
 State.CooldownThread = nil
 State.CooldownMemory = State.CooldownMemory or {}
 State.CooldownMemory.LearnedStages = State.CooldownMemory.LearnedStages or {}
 State.CooldownEngine = State.CooldownEngine or {}
 State.PatrolEngine = State.PatrolEngine or {}
+State.BoatEngine = State.BoatEngine or {}
+State.EvidenceCounter = State.EvidenceCounter or {}
+State.Shared = State.Shared or {}
+State.BoatWatcherActive = true
 
 State.AI = State.AI or {}
 State.AI.TotalVisits = State.AI.TotalVisits or 0
@@ -232,7 +329,7 @@ State.AI.FeatureTimestamps.Visual = State.AI.FeatureTimestamps.Visual or {}
 State.AI.LiveAlerts = ensureWeakKeyTable(State.AI.LiveAlerts)
 State.AI.InteractiveRegistry = ensureWeakKeyTable(State.AI.InteractiveRegistry)
 State.AI.FailCounts = ensureWeakKeyTable(State.AI.FailCounts)
-State.AI.RegistryPrimed = State.AI.RegistryPrimed or false
+State.AI.RegistryPrimed = false
 State.AI.IsBuildingZones = false
 State.AI.LastGlobalDecay = State.AI.LastGlobalDecay or os.time()
 State.AI.SessionStartTime = State.AI.SessionStartTime or os.time()
@@ -265,9 +362,9 @@ local AI_CONFIG = {
 
 local SCAN_CONFIG = {
     LocalSpatialThreshold = 160,
-    VerifyMaxWait = 0.50,
+    VerifyMaxWait = 0.65,
     VerifyPollStep = 0.03,
-    PrimaryTriggerWait = 0.15,
+    PrimaryTriggerWait = 0.22,
     VerticalWeight = 2.4,
     MinAIScoreForAccept = 32,
     BackoffSteps = { 8, 25, 90 },
@@ -280,62 +377,119 @@ local RuntimeCache = {
     CharParts = {},
     CharConns = {},
     CounterLabel = nil,
+    CounterValueObj = nil,
     ActiveMoveToken = 0,
 }
 
 local MAP_CONTAINER_KEYWORDS = {
-    "map", "building", "level", "rooms", "interior", "exterior", "facility", "island", "floor", "wall", "room"
+    "map", "building", "level", "rooms", "interior", "exterior",
+    "facility", "island", "floor", "wall", "room", "dorm", "dorms",
 }
 
 local PICKUP_ACTION_KEYWORDS = {
     "collect", "take", "pick up", "pickup", "grab", "search", "inspect",
-    "evidence", "clue", "topla", "al", "incele", "kanıt", "ipucu"
+    "investigate", "examine", "gather", "claim", "evidence", "clue",
+    "topla", "al", "incele", "kanıt", "kanit", "ipucu",
 }
 
--- Harici modül fonksiyonları için güvenli sarmalayıcılar
+-- Güvenli UI köprüleri (UI bu bloktan önce veya sonra yüklense de asla nil hatası vermez)
+local function safeUpdateUIStatus(msg)
+    if typeof(updateUIStatus) == "function" then
+        pcall(updateUIStatus, msg)
+    end
+end
+
+local function safeUpdateUIBoat(msg)
+    if typeof(updateUIBoat) == "function" then
+        pcall(updateUIBoat, msg)
+    end
+end
+
+local function safeUpdateUICounter(val)
+    local num = math.max(0, math.floor(tonumber(val) or 0))
+    State.CurrentCollected = num
+    if typeof(updateUICounter) == "function" then
+        pcall(updateUICounter, num)
+    end
+end
+
+local function safeUpdateUIZone(msg)
+    if typeof(updateUIZone) == "function" then
+        pcall(updateUIZone, msg)
+    end
+end
+
+local function safeUpdateAITelemetry()
+    if typeof(updateAITelemetry) == "function" then
+        pcall(updateAITelemetry)
+    end
+end
+
+local function safeUpdateFloatingIndicator()
+    if typeof(updateFloatingIndicator) == "function" then
+        pcall(updateFloatingIndicator)
+    end
+end
+
+-- Tekne motoruna doğrudan bağlı güvenli sarmalayıcılar
 local function safeIsDepositPrompt(prompt, strict)
-    if typeof(isDepositPrompt) == "function" then
-        local ok, res = pcall(isDepositPrompt, prompt, strict)
+    if State.BoatEngine and typeof(State.BoatEngine.IsDepositPrompt) == "function" then
+        local ok, res = pcall(State.BoatEngine.IsDepositPrompt, prompt, strict)
         if ok then return res == true end
     end
     return false
 end
 
-local function safeScanAndMemorizeBoatDeposit()
-    if typeof(scanAndMemorizeBoatDeposit) == "function" then
-        local ok, res = pcall(scanAndMemorizeBoatDeposit)
+local function safeScanAndMemorizeBoatDeposit(forceMapScan)
+    if State.BoatEngine and typeof(State.BoatEngine.ScanBoat) == "function" then
+        local ok, res = pcall(State.BoatEngine.ScanBoat, forceMapScan == true)
         if ok then return res end
     end
-    return nil
+    return false
 end
 
-local function safeDepositEvidenceAtBoat()
-    if typeof(depositEvidenceAtBoat) == "function" then
-        local ok, err = pcall(depositEvidenceAtBoat)
-        if not ok then
-            warn("[DepositBoat] Hata:", err)
-            return false, err
-        end
-        return true
+local function safeVerifyBoat(forceRescan)
+    if State.BoatEngine and typeof(State.BoatEngine.VerifyBoat) == "function" then
+        local ok, valid, info = pcall(State.BoatEngine.VerifyBoat, forceRescan)
+        if ok then return valid == true, info end
     end
-    return false, "depositEvidenceAtBoat tanımlı değil"
+    return false, "BoatEngine hazır değil"
+end
+
+local function safeGoToBoat(checkAliveFn)
+    if State.BoatEngine and typeof(State.BoatEngine.GoToBoat) == "function" then
+        local ok, arrived, cf = pcall(State.BoatEngine.GoToBoat, checkAliveFn)
+        if ok then return arrived == true, cf end
+    end
+    return false, nil
+end
+
+local function safeDepositEvidenceAtBoat(fromAutoLoop)
+    if State.BoatEngine and typeof(State.BoatEngine.DepositAtBoat) == "function" then
+        local ok, res = pcall(State.BoatEngine.DepositAtBoat, fromAutoLoop == true)
+        if not ok then
+            warn("[DepositBoat] Hata:", res)
+            return false, res
+        end
+        return res == true
+    end
+    return false, "BoatEngine.DepositAtBoat tanımlı değil"
 end
 
 local function safeSealManualBoatDepositPoint()
-    if typeof(sealManualBoatDepositPoint) == "function" then
-        local ok, err = pcall(sealManualBoatDepositPoint)
+    if State.BoatEngine and typeof(State.BoatEngine.SealManualPoint) == "function" then
+        local ok, res = pcall(State.BoatEngine.SealManualPoint)
         if not ok then
-            warn("[SaveBoat] Hata:", err)
+            warn("[SaveBoat] Hata:", res)
             return false
         end
-        return true
+        return res == true
     end
     return false
 end
 
 -- ==========================================
--- 2. KARAKTER, ÇARPIŞMA VE TEMEL YARDIMCILAR
--- (Tüm motorlardan önce tanımlanır - nil/scope hatasını önler)
+-- 2. KARAKTER, ÇARPIŞMA, YARDIMCILAR VE BİRLEŞİK HAREKET MOTORU
 -- ==========================================
 local function rebuildCharacterPartsCache(character)
     table.clear(RuntimeCache.CharParts)
@@ -403,7 +557,8 @@ local function bindCharacterListeners(character)
 end
 
 local function getCharacterParts()
-    local character = LocalPlayer and LocalPlayer.Character
+    local lp = LocalPlayer or Players.LocalPlayer
+    local character = lp and lp.Character
     if not character then return nil, nil, nil end
     local rootPart = character:FindFirstChild("HumanoidRootPart")
         or character.PrimaryPart
@@ -415,13 +570,20 @@ local function getCharacterParts()
     return nil, nil, nil
 end
 
-local function unseatCharacter(humanoid)
-    if humanoid and humanoid.Sit then
+local function unseatCharacter(humanoid, rootPart)
+    if humanoid and (humanoid.Sit or humanoid.SeatPart) then
         pcall(function()
             humanoid.Sit = false
+            humanoid.Jump = true
             humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
         end)
-        task.wait(0.15)
+        task.wait(0.18)
+        if rootPart and rootPart.Parent then
+            pcall(function()
+                rootPart.CFrame = rootPart.CFrame + Vector3.new(0, 2.2, 0)
+            end)
+        end
+        task.wait(0.08)
     end
 end
 
@@ -479,7 +641,22 @@ local function matchesKeyword(text, keywordList)
     return false
 end
 
+local function isGenericObjectName(name)
+    if not name or name == "" then return true end
+    local lower = string.lower(tostring(name))
+    local generic = CONFIG.GenericObjectNames
+    if type(generic) ~= "table" then return false end
+    if generic[lower] == true then return true end
+    for _, v in ipairs(generic) do
+        if type(v) == "string" and string.lower(v) == lower then
+            return true
+        end
+    end
+    return false
+end
+
 local function getSafeLookCFrame(fromPos, targetPos)
+    if not targetPos then return CFrame.new(fromPos) end
     local flatTarget = Vector3.new(targetPos.X, fromPos.Y, targetPos.Z)
     if (flatTarget - fromPos).Magnitude < 0.05 then
         return CFrame.new(fromPos)
@@ -509,7 +686,7 @@ local function isRoomOrMapContainer(model)
     end
 
     local ok, size = pcall(function() return model:GetExtentsSize() end)
-    if ok and size and (size.X > 12 or size.Y > 12 or size.Z > 12) then
+    if ok and size and (size.X > 14 or size.Y > 14 or size.Z > 14) then
         return true
     end
     return false
@@ -537,7 +714,10 @@ local function resolveEvidenceRoot(interactObj)
     end
     local parentModel = parent:FindFirstAncestorOfClass("Model")
     if parentModel and not isRoomOrMapContainer(parentModel) then
-        return parentModel, parent
+        -- Küçük/orta ölçekli kanıt modeli ise modeli root yap; büyük masa/oda ise doğrudan parçayı tut
+        if isReasonableEvidenceSize(parentModel) then
+            return parentModel, parent
+        end
     end
     return parent, parent
 end
@@ -547,12 +727,18 @@ local function getTargetCFrame(instance)
 
     if instance:IsA("BasePart") then
         return instance.CFrame
+    elseif instance:IsA("Attachment") then
+        return instance.WorldCFrame
+    elseif instance:IsA("ProximityPrompt") or instance:IsA("ClickDetector") or instance:IsA("TouchTransmitter") then
+        return getTargetCFrame(instance.Parent)
     elseif instance:IsA("Model") then
         if instance.PrimaryPart then
             return instance.PrimaryPart.CFrame
         end
         local ok, pivot = pcall(function() return instance:GetPivot() end)
-        if ok and pivot then return pivot end
+        if ok and pivot and pivot.Position.Magnitude > 0.01 then
+            return pivot
+        end
         local part = instance:FindFirstChildWhichIsA("BasePart", true)
         if part then return part.CFrame end
     elseif instance:IsA("Folder") then
@@ -583,12 +769,34 @@ local function getTargetCFrame(instance)
         if count > 0 then
             return CFrame.new(sum / count)
         end
-    elseif instance:IsA("Attachment") then
-        return instance.WorldCFrame
-    elseif instance:IsA("ProximityPrompt") or instance:IsA("ClickDetector") or instance:IsA("TouchTransmitter") then
-        return getTargetCFrame(instance.Parent)
     end
     return nil
+end
+
+local function getWalkableFloorPosition(rawPos, fallbackObj)
+    if not rawPos then return nil end
+    local character = LocalPlayer and LocalPlayer.Character
+    local rp = RaycastParams.new()
+    rp.FilterType = Enum.RaycastFilterType.Exclude
+    rp.FilterDescendantsInstances = character and { character } or {}
+    rp.IgnoreWater = true
+
+    -- Önce mevcut noktanın biraz üstünden aşağı zemin ara
+    local hit = Workspace:Raycast(rawPos + Vector3.new(0, 6, 0), Vector3.new(0, -28, 0), rp)
+    if hit and hit.Position then
+        return Vector3.new(rawPos.X, hit.Position.Y + 3.0, rawPos.Z)
+    end
+
+    -- Eğer nesne büyük bir oda modeliyse taban yüksekliğini kullan
+    if fallbackObj and fallbackObj:IsA("Model") then
+        local ok, cf, size = pcall(function() return fallbackObj:GetBoundingBox() end)
+        if ok and cf and size then
+            local floorY = cf.Position.Y - (size.Y * 0.5) + 3.0
+            return Vector3.new(cf.Position.X, floorY, cf.Position.Z)
+        end
+    end
+
+    return rawPos
 end
 
 local function isPartOrModelVisible(obj, interactObj)
@@ -675,41 +883,6 @@ local function matchesLearnedSignature(rootObj, anchorPart, promptText)
     return false
 end
 
-local function parseCounterLabel(lbl)
-    if not lbl or not lbl.Parent or not lbl.Visible or lbl.Text == "" then
-        return nil
-    end
-    local cur, max = string.match(lbl.Text, "(%d+)%s*/%s*(%d+)")
-    if cur and tonumber(max) == (CONFIG.TargetEvidenceCount or 5) then
-        return tonumber(cur)
-    end
-    return nil
-end
-
-local function getBackpackGuiCount()
-    if RuntimeCache.CounterLabel then
-        local cachedVal = parseCounterLabel(RuntimeCache.CounterLabel)
-        if cachedVal ~= nil then
-            return cachedVal
-        end
-        RuntimeCache.CounterLabel = nil
-    end
-
-    local pGui = LocalPlayer and LocalPlayer:FindFirstChildOfClass("PlayerGui")
-    if not pGui then return nil end
-
-    for _, lbl in ipairs(pGui:GetDescendants()) do
-        if lbl:IsA("TextLabel") or lbl:IsA("TextButton") then
-            local val = parseCounterLabel(lbl)
-            if val ~= nil then
-                RuntimeCache.CounterLabel = lbl
-                return val
-            end
-        end
-    end
-    return nil
-end
-
 local function requestStreamAt(pos)
     pcall(function()
         if LocalPlayer and typeof(LocalPlayer.RequestStreamAroundAsync) == "function" then
@@ -742,6 +915,150 @@ local function collectPartInteractives(part, callback)
     end
 end
 
+local function getNearbyPartsSafe(centerPos, radius)
+    local character = LocalPlayer and LocalPlayer.Character
+    local overlapParams = OverlapParams.new()
+    overlapParams.FilterType = Enum.RaycastFilterType.Exclude
+    overlapParams.FilterDescendantsInstances = character and { character } or {}
+
+    local ok, parts = pcall(function()
+        return Workspace:GetPartBoundsInRadius(centerPos, radius, overlapParams)
+    end)
+    return (ok and parts) and parts or {}
+end
+
+-- Tek birleşik, takılma korumalı ve Noclip senkronlu hareket motoru
+local function moveToCFrame(targetCF, customOffset, checkAliveFn)
+    if not targetCF then return false end
+    if checkAliveFn and not checkAliveFn() then return false end
+
+    local _, rootPart, humanoid = getCharacterParts()
+    if not rootPart or not humanoid then return false end
+
+    unseatCharacter(humanoid, rootPart)
+    if checkAliveFn and not checkAliveFn() then return false end
+
+    requestStreamAt(targetCF.Position)
+
+    if State.ActiveTween then
+        pcall(function() State.ActiveTween:Cancel() end)
+        State.ActiveTween = nil
+    end
+
+    RuntimeCache.ActiveMoveToken += 1
+    local myToken = RuntimeCache.ActiveMoveToken
+    State.IsMovingOrInteracting = true
+
+    local function releaseMoveState()
+        if RuntimeCache.ActiveMoveToken == myToken then
+            if rootPart and rootPart.Parent then
+                pcall(function()
+                    rootPart.AssemblyLinearVelocity = Vector3.zero
+                    rootPart.AssemblyAngularVelocity = Vector3.zero
+                end)
+            end
+            State.IsMovingOrInteracting = false
+        end
+    end
+
+    local okMove, arrived = pcall(function()
+        local offset = customOffset or CONFIG.OffsetDistance or Vector3.new(0, 2, 0)
+        local goalPos = targetCF.Position + offset
+        local goalCF = getSafeLookCFrame(goalPos, targetCF.Position)
+        local dist = (rootPart.Position - goalPos).Magnitude
+
+        if dist < 2.2 then
+            rootPart.CFrame = getSafeLookCFrame(rootPart.Position, targetCF.Position)
+            rootPart.AssemblyLinearVelocity = Vector3.zero
+            return (not checkAliveFn) or checkAliveFn()
+        end
+
+        if CONFIG.MovementMode == "Teleport" then
+            rootPart.CFrame = goalCF
+            rootPart.AssemblyLinearVelocity = Vector3.zero
+            task.wait(0.12)
+            return rootPart.Parent ~= nil
+                and (rootPart.Position - goalPos).Magnitude < 8
+                and ((not checkAliveFn) or checkAliveFn())
+        end
+
+        local speed = math.max(tonumber(CONFIG.TweenSpeed) or tonumber(CONFIG.MoveSpeed) or 48, 15)
+        local duration = math.clamp(dist / speed, 0.14, 9.0)
+        local tween = TweenService:Create(
+            rootPart,
+            TweenInfo.new(duration, Enum.EasingStyle.Linear),
+            { CFrame = goalCF }
+        )
+        State.ActiveTween = tween
+        tween:Play()
+
+        local completed = false
+        local conn = tween.Completed:Connect(function()
+            completed = true
+        end)
+
+        local startTime = os.clock()
+        local lastProgressPos = rootPart.Position
+        local lastProgressTime = startTime
+        local aborted = false
+
+        while not completed and (os.clock() - startTime) < (duration + 1.5) do
+            if State.ActiveTween ~= tween
+                or RuntimeCache.ActiveMoveToken ~= myToken
+                or (checkAliveFn and not checkAliveFn())
+                or not rootPart.Parent
+                or not humanoid.Parent
+                or humanoid.Health <= 0 then
+                aborted = true
+                break
+            end
+
+            local now = os.clock()
+            if (now - lastProgressTime) >= 0.9 then
+                if (rootPart.Position - lastProgressPos).Magnitude < 0.4 then
+                    break
+                end
+                lastProgressPos = rootPart.Position
+                lastProgressTime = now
+            end
+
+            task.wait(0.05)
+        end
+
+        pcall(function() conn:Disconnect() end)
+        if State.ActiveTween == tween then
+            pcall(function() tween:Cancel() end)
+            State.ActiveTween = nil
+        end
+
+        if aborted or not rootPart.Parent or not humanoid.Parent or humanoid.Health <= 0 then
+            return false
+        end
+
+        local remaining = (rootPart.Position - goalPos).Magnitude
+        if remaining > 4.5 and remaining < 20 then
+            rootPart.CFrame = goalCF
+            rootPart.AssemblyLinearVelocity = Vector3.zero
+            task.wait(0.08)
+        end
+
+        return (rootPart.Position - goalPos).Magnitude < 9
+    end)
+
+    releaseMoveState()
+    return okMove and arrived == true
+end
+
+-- State.Shared tüm alt motorlar için ortak ve çakışmasız köprü
+State.Shared.GetCharParts = getCharacterParts
+State.Shared.IsPlayerDescendant = isPlayerCharacterDescendant
+State.Shared.GetTargetCFrame = function(inst) return getTargetCFrame(inst) end
+State.Shared.UnseatIfNeeded = function()
+    local _, rp, hum = getCharacterParts()
+    unseatCharacter(hum, rp)
+end
+State.Shared.MoveTo = moveToCFrame
+
 -- Karakter ve Noclip Dinleyicileri
 if LocalPlayer then
     table.insert(State.Connections, LocalPlayer.Idled:Connect(function()
@@ -764,6 +1081,7 @@ if LocalPlayer then
         State.IsMovingOrInteracting = false
         State.WasNoclipping = false
         RuntimeCache.CounterLabel = nil
+        RuntimeCache.CounterValueObj = nil
 
         bindCharacterListeners(newChar)
 
@@ -808,470 +1126,28 @@ table.insert(State.Connections, RunService.Stepped:Connect(function()
 end))
 
 -- ==========================================
--- ARAYÜZ (GUI) OLUŞTURMA (V5 - TAM GÜNCEL)
+-- 3. DOĞRULANMIŞ KANIT SAYMA ARACI (HUD + STAT + VERİFİYE SAYACI)
 -- ==========================================
-local UI = {}
-local UIState = {
-    ZoneText = "Taranıyor...",
-    BoatText = "Taranıyor...",
-}
-
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "SGX_DetectiveV362_" .. tostring(math.random(1000, 9999))
-ScreenGui.ResetOnSpawn = false
-ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-UI.ScreenGui = ScreenGui
-
 do
-    local function mountGui(gui)
-        if typeof(gethui) == "function" then
-            local ok, hui = pcall(gethui)
-            if ok and hui then
-                gui.Parent = hui
-                return
-            end
-        end
-        if typeof(syn) == "table" and typeof(syn.protect_gui) == "function" then
-            pcall(syn.protect_gui, gui)
-        end
-        local coreGuiService = CoreGui or game:GetService("CoreGui")
-        local okCore = pcall(function()
-            gui.Parent = coreGuiService
-        end)
-        if not okCore then
-            gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
-        end
-    end
+    local EVIDENCE_HUD_KEYWORDS = {
+        "evidence", "clue", "kanıt", "kanit", "ipucu", "bag", "backpack",
+        "detective", "collect", "collected", "case", "dossier", "intel", "topla",
+    }
+    local REJECT_HUD_KEYWORDS = {
+        "health", "hp", "stamina", "energy", "ammo", "clip", "mag", "player",
+        "alive", "survivor", "time", "timer", "round", "wave", "level", "xp",
+        "exp", "fps", "ping", "money", "cash", "coin", "won", "robux", "guard",
+    }
 
-    mountGui(ScreenGui)
-end
-
-do
-    local function mountGui(gui)
-        if typeof(gethui) == "function" then
-            local ok, hui = pcall(gethui)
-            if ok and hui then
-                gui.Parent = hui
-                return
-            end
-        end
-        if typeof(syn) == "table" and typeof(syn.protect_gui) == "function" then
-            pcall(syn.protect_gui, gui)
-        end
-        local coreGuiService = CoreGui or game:GetService("CoreGui")
-        local okCore = pcall(function()
-            gui.Parent = coreGuiService
-        end)
-        if not okCore then
-            local lp = LocalPlayer or game:GetService("Players").LocalPlayer
-            gui.Parent = lp:WaitForChild("PlayerGui")
-        end
-    end
-
-    mountGui(ScreenGui)
-end
-
-do
-    local FloatingBtn = Instance.new("TextButton")
-    FloatingBtn.Size = UDim2.new(0, 46, 0, 46)
-    FloatingBtn.Position = UDim2.new(0, 15, 0.5, -23)
-    FloatingBtn.BackgroundColor3 = Color3.fromRGB(30, 33, 42)
-    FloatingBtn.Text = "SGX"
-    FloatingBtn.TextColor3 = Color3.fromRGB(235, 64, 90)
-    FloatingBtn.Font = Enum.Font.GothamBold
-    FloatingBtn.TextSize = 14
-    FloatingBtn.Parent = ScreenGui
-    FloatingBtn.ZIndex = 10
-    Instance.new("UICorner", FloatingBtn).CornerRadius = UDim.new(1, 0)
-
-    local FloatStroke = Instance.new("UIStroke")
-    FloatStroke.Color = Color3.fromRGB(235, 64, 90)
-    FloatStroke.Thickness = 1.5
-    FloatStroke.Parent = FloatingBtn
-    UI.FloatingBtn = FloatingBtn
-
-    local MainFrame = Instance.new("Frame")
-    MainFrame.Size = UDim2.new(0, 340, 0, 420)
-    MainFrame.Position = UDim2.new(0.5, -170, 0.16, 0)
-    MainFrame.BackgroundColor3 = Color3.fromRGB(20, 22, 28)
-    MainFrame.BorderSizePixel = 0
-    MainFrame.Active = true
-    MainFrame.Visible = true
-    MainFrame.Parent = ScreenGui
-    Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 10)
-
-    local MainStroke = Instance.new("UIStroke")
-    MainStroke.Color = Color3.fromRGB(235, 64, 90)
-    MainStroke.Thickness = 1.5
-    MainStroke.Parent = MainFrame
-    UI.MainFrame = MainFrame
-
-    -- FloatingBtn sürükle / tıkla
-    local dragFloatToggle, dragFloatMoved, dragFloatInput, dragFloatStart, floatStartPos
-    table.insert(State.Connections, FloatingBtn.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragFloatToggle = true
-            dragFloatMoved = false
-            dragFloatStart = input.Position
-            floatStartPos = FloatingBtn.Position
-            input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then
-                    dragFloatToggle = false
-                    if not dragFloatMoved then
-                        MainFrame.Visible = not MainFrame.Visible
-                    end
-                end
-            end)
-        end
-    end))
-
-    table.insert(State.Connections, FloatingBtn.InputChanged:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-            dragFloatInput = input
-        end
-    end))
-
-    table.insert(State.Connections, UserInputService.InputChanged:Connect(function(input)
-        if input == dragFloatInput and dragFloatToggle then
-            local delta = input.Position - dragFloatStart
-            if delta.Magnitude > 8 then
-                dragFloatMoved = true
-                FloatingBtn.Position = UDim2.new(
-                    floatStartPos.X.Scale,
-                    floatStartPos.X.Offset + delta.X,
-                    floatStartPos.Y.Scale,
-                    floatStartPos.Y.Offset + delta.Y
-                )
-            end
-        end
-    end))
-
-    local TopBar = Instance.new("Frame")
-    TopBar.Size = UDim2.new(1, 0, 0, 36)
-    TopBar.BackgroundColor3 = Color3.fromRGB(30, 33, 42)
-    TopBar.BorderSizePixel = 0
-    TopBar.Parent = MainFrame
-    Instance.new("UICorner", TopBar).CornerRadius = UDim.new(0, 10)
-
-    local TitleLabel = Instance.new("TextLabel")
-    TitleLabel.Size = UDim2.new(1, -75, 1, 0)
-    TitleLabel.Position = UDim2.new(0, 12, 0, 0)
-    TitleLabel.BackgroundTransparency = 1
-    TitleLabel.Text = "SQUID GAME X | Dedektif V3.6.5"
-    TitleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-    TitleLabel.Font = Enum.Font.GothamBold
-    TitleLabel.TextSize = 12
-    TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
-    TitleLabel.Parent = TopBar
-
-    local MinBtn = Instance.new("TextButton")
-    MinBtn.Size = UDim2.new(0, 26, 0, 26)
-    MinBtn.Position = UDim2.new(1, -59, 0, 5)
-    MinBtn.BackgroundColor3 = Color3.fromRGB(60, 115, 200)
-    MinBtn.Text = "-"
-    MinBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-    MinBtn.Font = Enum.Font.GothamBold
-    MinBtn.TextSize = 16
-    MinBtn.Parent = TopBar
-    Instance.new("UICorner", MinBtn).CornerRadius = UDim.new(0, 6)
-    UI.MinBtn = MinBtn
-
-    local CloseBtn = Instance.new("TextButton")
-    CloseBtn.Size = UDim2.new(0, 26, 0, 26)
-    CloseBtn.Position = UDim2.new(1, -31, 0, 5)
-    CloseBtn.BackgroundColor3 = Color3.fromRGB(210, 50, 70)
-    CloseBtn.Text = "X"
-    CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-    CloseBtn.Font = Enum.Font.GothamBold
-    CloseBtn.TextSize = 12
-    CloseBtn.Parent = TopBar
-    Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0, 6)
-    UI.CloseBtn = CloseBtn
-
-    -- TopBar sürükleme
-    local dragging, dragInput, dragStart, startPos
-    table.insert(State.Connections, TopBar.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true
-            dragStart = input.Position
-            startPos = MainFrame.Position
-            input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then
-                    dragging = false
-                end
-            end)
-        end
-    end))
-
-    table.insert(State.Connections, TopBar.InputChanged:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-            dragInput = input
-        end
-    end))
-
-    table.insert(State.Connections, UserInputService.InputChanged:Connect(function(input)
-        if input == dragInput and dragging then
-            local delta = input.Position - dragStart
-            MainFrame.Position = UDim2.new(
-                startPos.X.Scale,
-                startPos.X.Offset + delta.X,
-                startPos.Y.Scale,
-                startPos.Y.Offset + delta.Y
-            )
-        end
-    end))
-
-    local StatusBox = Instance.new("Frame")
-    StatusBox.Size = UDim2.new(1, -24, 0, 74)
-    StatusBox.Position = UDim2.new(0, 12, 0, 44)
-    StatusBox.BackgroundColor3 = Color3.fromRGB(28, 31, 40)
-    StatusBox.BorderSizePixel = 0
-    StatusBox.Parent = MainFrame
-    Instance.new("UICorner", StatusBox).CornerRadius = UDim.new(0, 8)
-
-    local StatusLabel = Instance.new("TextLabel")
-    StatusLabel.Size = UDim2.new(1, -16, 0, 22)
-    StatusLabel.Position = UDim2.new(0, 8, 0, 4)
-    StatusLabel.BackgroundTransparency = 1
-    StatusLabel.Text = "Durum: Hazır"
-    StatusLabel.TextColor3 = Color3.fromRGB(185, 195, 215)
-    StatusLabel.Font = Enum.Font.GothamMedium
-    StatusLabel.TextSize = 11
-    StatusLabel.TextXAlignment = Enum.TextXAlignment.Left
-    StatusLabel.TextTruncate = Enum.TextTruncate.AtEnd
-    StatusLabel.Parent = StatusBox
-    UI.StatusLabel = StatusLabel
-
-    local ZoneLabel = Instance.new("TextLabel")
-    ZoneLabel.Size = UDim2.new(1, -16, 0, 20)
-    ZoneLabel.Position = UDim2.new(0, 8, 0, 26)
-    ZoneLabel.BackgroundTransparency = 1
-    ZoneLabel.Text = "Bölge: Taranıyor... | Tekne: Taranıyor..."
-    ZoneLabel.TextColor3 = Color3.fromRGB(130, 200, 255)
-    ZoneLabel.Font = Enum.Font.Gotham
-    ZoneLabel.TextSize = 11
-    ZoneLabel.TextXAlignment = Enum.TextXAlignment.Left
-    ZoneLabel.TextTruncate = Enum.TextTruncate.AtEnd
-    ZoneLabel.Parent = StatusBox
-    UI.ZoneLabel = ZoneLabel
-
-    local CounterLabel = Instance.new("TextLabel")
-    CounterLabel.Size = UDim2.new(1, -16, 0, 22)
-    CounterLabel.Position = UDim2.new(0, 8, 0, 48)
-    CounterLabel.BackgroundTransparency = 1
-    CounterLabel.Text = string.format("Doğrulanmış Kanıt: 0 / %d", CONFIG.TargetEvidenceCount)
-    CounterLabel.TextColor3 = Color3.fromRGB(255, 205, 85)
-    CounterLabel.Font = Enum.Font.GothamBold
-    CounterLabel.TextSize = 12
-    CounterLabel.TextXAlignment = Enum.TextXAlignment.Left
-    CounterLabel.Parent = StatusBox
-    UI.CounterLabel = CounterLabel
-
-    local function makeBtn(props)
-        local btn = Instance.new("TextButton")
-        btn.Size = props.Size
-        btn.Position = props.Position
-        btn.BackgroundColor3 = props.Color
-        btn.Text = props.Text
-        btn.TextColor3 = props.TextColor or Color3.fromRGB(255, 255, 255)
-        btn.Font = props.Font or Enum.Font.GothamBold
-        btn.TextSize = props.TextSize or 11
-        btn.AutoButtonColor = true
-        btn.Parent = MainFrame
-        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, props.Radius or 6)
-        return btn
-    end
-
-    UI.ToggleBtn = makeBtn({
-        Size = UDim2.new(1, -24, 0, 36),
-        Position = UDim2.new(0, 12, 0, 126),
-        Color = Color3.fromRGB(46, 170, 95),
-        Text = "BÖLGE DEVRİYESİ VE TOPLAMAYI BAŞLAT",
-        TextSize = 12,
-        Radius = 8,
-    })
-
-    UI.ModeBtn = makeBtn({
-        Size = UDim2.new(0.62, -16, 0, 32),
-        Position = UDim2.new(0, 12, 0, 168),
-        Color = Color3.fromRGB(45, 50, 64),
-        Text = "Hareket: Tween (Akıcı)",
-        TextColor = Color3.fromRGB(230, 235, 245),
-        Font = Enum.Font.GothamMedium,
-        Radius = 8,
-    })
-
-    UI.NoclipBtn = makeBtn({
-        Size = UDim2.new(0.38, -14, 0, 32),
-        Position = UDim2.new(0.62, 2, 0, 168),
-        Color = Color3.fromRGB(46, 145, 95),
-        Text = "Noclip: AÇIK",
-        Radius = 8,
-    })
-
-    UI.AddZoneBtn = makeBtn({
-        Size = UDim2.new(0.5, -15, 0, 32),
-        Position = UDim2.new(0, 12, 0, 206),
-        Color = Color3.fromRGB(55, 110, 175),
-        Text = "+ Burayı Bölge Ekle",
-    })
-
-    UI.LearnBtn = makeBtn({
-        Size = UDim2.new(0.5, -15, 0, 32),
-        Position = UDim2.new(0.5, 3, 0, 206),
-        Color = Color3.fromRGB(165, 95, 45),
-        Text = "Yakındaki Kanıtı Öğren",
-    })
-
-    UI.MinusBtn = makeBtn({
-        Size = UDim2.new(0, 38, 0, 32),
-        Position = UDim2.new(0, 12, 0, 244),
-        Color = Color3.fromRGB(52, 57, 72),
-        Text = "-1",
-        TextSize = 12,
-    })
-
-    UI.PlusBtn = makeBtn({
-        Size = UDim2.new(0, 38, 0, 32),
-        Position = UDim2.new(0, 56, 0, 244),
-        Color = Color3.fromRGB(52, 57, 72),
-        Text = "+1",
-        TextSize = 12,
-    })
-
-    UI.GoBoatBtn = makeBtn({
-        Size = UDim2.new(1, -112, 0, 32),
-        Position = UDim2.new(0, 100, 0, 244),
-        Color = Color3.fromRGB(60, 115, 200),
-        Text = "Tekneye Şimdi Teslim Et",
-    })
-
-    UI.SaveBoatBtn = makeBtn({
-        Size = UDim2.new(1, -24, 0, 30),
-        Position = UDim2.new(0, 12, 0, 282),
-        Color = Color3.fromRGB(32, 138, 150),
-        Text = "Tekne / Deposit Konumu Kaydet",
-    })
-
-    UI.RebuildZonesBtn = makeBtn({
-        Size = UDim2.new(1, -24, 0, 30),
-        Position = UDim2.new(0, 12, 0, 318),
-        Color = Color3.fromRGB(65, 55, 85),
-        Text = "Oda / Bölge Listesini Yeniden Tara",
-        TextColor3 = Color3.fromRGB(235, 235, 245),
-        Font = Enum.Font.GothamMedium,
-    })
-
-    UI.CooldownBtn = makeBtn({
-        Size = UDim2.new(0.64, -15, 0, 30),
-        Position = UDim2.new(0, 12, 0, 354),
-        Color = Color3.fromRGB(130, 75, 195),
-        Text = "Cooldown Tazele",
-    })
-
-    UI.SaveElevatorBtn = makeBtn({
-        Size = UDim2.new(0.36, -15, 0, 30),
-        Position = UDim2.new(0.64, 3, 0, 354),
-        Color = Color3.fromRGB(78, 62, 118),
-        Text = "Asansör Kaydet",
-        TextColor3 = Color3.fromRGB(235, 235, 245),
-        TextSize = 10,
-    })
-
-    local FooterLabel = Instance.new("TextLabel")
-    FooterLabel.Size = UDim2.new(1, -24, 0, 20)
-    FooterLabel.Position = UDim2.new(0, 12, 0, 390)
-    FooterLabel.BackgroundTransparency = 1
-    FooterLabel.Text = "SGX İkonuyla veya [RightCtrl] ile Gizle/Aç"
-    FooterLabel.TextColor3 = Color3.fromRGB(120, 130, 145)
-    FooterLabel.Font = Enum.Font.Gotham
-    FooterLabel.TextSize = 11
-    FooterLabel.Parent = MainFrame
-end
-
-local function updateUIStatus(text)
-    if UI.StatusLabel and UI.StatusLabel.Parent then
-        UI.StatusLabel.Text = "Durum: " .. tostring(text)
-    end
-end
-
-local function updateUIZone(text)
-    if text ~= nil then
-        UIState.ZoneText = tostring(text)
-    end
-    if UI.ZoneLabel and UI.ZoneLabel.Parent then
-        UI.ZoneLabel.Text = "Bölge: " .. UIState.ZoneText .. " | Tekne: " .. UIState.BoatText
-    end
-end
-
-local function updateUIBoat(text)
-    if text ~= nil then
-        UIState.BoatText = tostring(text)
-    end
-    if UI.ZoneLabel and UI.ZoneLabel.Parent then
-        UI.ZoneLabel.Text = "Bölge: " .. UIState.ZoneText .. " | Tekne: " .. UIState.BoatText
-    end
-end
-
-local function updateUICounter(count)
-    State.CurrentCollected = count
-    if UI.CounterLabel and UI.CounterLabel.Parent then
-        UI.CounterLabel.Text = string.format("Doğrulanmış Kanıt: %d / %d", State.CurrentCollected, CONFIG.TargetEvidenceCount)
-    end
-end
-
--- ==========================================
--- ORTAK YARDIMCILAR & BAĞIMSIZ HAREKET MOTORU
--- ==========================================
-State.Shared = State.Shared or {}
-do
-    local PlayersService = game:GetService("Players")
-    local TweenServiceLocal = game:GetService("TweenService")
-    local WorkspaceLocal = Workspace or game:GetService("Workspace")
-
-    function State.Shared.GetCharParts()
-        local lp = LocalPlayer or PlayersService.LocalPlayer
-        local character = lp and lp.Character
-        local rootPart = nil
-        local humanoid = nil
-
-        if typeof(getCharacterParts) == "function" then
-            local ok, a, b, c = pcall(getCharacterParts)
-            if ok then
-                if typeof(b) == "Instance" and b:IsA("BasePart") then
-                    rootPart = b
-                end
-                if typeof(c) == "Instance" and c:IsA("Humanoid") then
-                    humanoid = c
-                elseif typeof(a) == "Instance" then
-                    if a:IsA("Humanoid") then
-                        humanoid = a
-                    elseif a:IsA("Model") then
-                        character = a
-                    end
-                end
-            end
-        end
-
-        if character then
-            if not rootPart then
-                rootPart = character:FindFirstChild("HumanoidRootPart")
-                    or character.PrimaryPart
-                    or character:FindFirstChildWhichIsA("BasePart")
-            end
-            if not humanoid then
-                humanoid = character:FindFirstChildOfClass("Humanoid")
-            end
-        end
-
-        return character, rootPart, humanoid
-    end
-
-    function State.Shared.IsPlayerDescendant(inst)
-        if not inst then return false end
+    local function isGuiActuallyVisible(inst)
         local cur = inst
-        while cur and cur ~= WorkspaceLocal do
-            if cur:IsA("Model") and PlayersService:GetPlayerFromCharacter(cur) then
+        while cur do
+            if cur:IsA("ScreenGui") then
+                if not cur.Enabled then return false end
+                return true
+            elseif cur:IsA("GuiObject") then
+                if not cur.Visible then return false end
+            elseif cur:IsA("PlayerGui") then
                 return true
             end
             cur = cur.Parent
@@ -1279,159 +1155,212 @@ do
         return false
     end
 
-    function State.Shared.GetTargetCFrame(inst, allowDeepSearch)
-        if not inst or not inst.Parent then return nil end
-        if inst:IsA("BasePart") then
-            return inst.CFrame
-        elseif inst:IsA("Attachment") then
-            return inst.WorldCFrame
-        elseif inst:IsA("ProximityPrompt") or inst:IsA("ClickDetector") then
-            return State.Shared.GetTargetCFrame(inst.Parent, false)
-        elseif inst:IsA("Model") then
-            if inst.PrimaryPart then
-                return inst.PrimaryPart.CFrame
-            end
-            local ok, pivot = pcall(function() return inst:GetPivot() end)
-            if ok and pivot and pivot.Position.Magnitude > 0.01 then
-                return pivot
-            end
-            if allowDeepSearch then
-                local part = inst:FindFirstChildWhichIsA("BasePart", true)
-                return part and part.CFrame or nil
-            end
-        elseif allowDeepSearch then
-            local part = inst:FindFirstChildWhichIsA("BasePart", true)
-            return part and part.CFrame or nil
+    local function getGuiContextString(lbl)
+        local parts = { lbl.Name or "", lbl.Text or "" }
+        local cur = lbl.Parent
+        local depth = 0
+        while cur and depth < 4 and not cur:IsA("PlayerGui") do
+            table.insert(parts, cur.Name or "")
+            cur = cur.Parent
+            depth += 1
         end
+        return string.lower(table.concat(parts, " "))
+    end
+
+    local function scoreAndParseCounterLabel(lbl)
+        if not lbl or not lbl.Parent or not isGuiActuallyVisible(lbl) then
+            return nil, nil, -1
+        end
+        local txt = lbl.Text
+        if not txt or txt == "" or #txt > 48 then
+            return nil, nil, -1
+        end
+
+        local curStr, maxStr = string.match(txt, "(%d+)%s*/%s*(%d+)")
+        if not curStr or not maxStr then
+            return nil, nil, -1
+        end
+
+        local cur = tonumber(curStr)
+        local max = tonumber(maxStr)
+        if not cur or not max or max < 1 or max > 30 or cur > max + 2 then
+            return nil, nil, -1
+        end
+
+        local ctx = getGuiContextString(lbl)
+        if matchesKeyword(ctx, REJECT_HUD_KEYWORDS) and not matchesKeyword(ctx, EVIDENCE_HUD_KEYWORDS) then
+            return nil, nil, -1
+        end
+
+        local target = tonumber(CONFIG.TargetEvidenceCount) or 5
+        local hasEvWord = matchesKeyword(ctx, EVIDENCE_HUD_KEYWORDS)
+
+        if not hasEvWord and max ~= target then
+            return nil, nil, -1
+        end
+
+        local score = 10
+        if hasEvWord then score += 50 end
+        if max == target then score += 25 end
+        if lbl.TextTransparency < 0.8 then score += 5 end
+
+        return cur, max, score
+    end
+
+    local function readPlayerStatCounter()
+        local lp = LocalPlayer or Players.LocalPlayer
+        if not lp then return nil end
+
+        -- 1) Önbellekteki IntValue/NumberValue
+        if RuntimeCache.CounterValueObj and RuntimeCache.CounterValueObj.Parent then
+            local v = tonumber(RuntimeCache.CounterValueObj.Value)
+            if v then return v end
+        end
+        RuntimeCache.CounterValueObj = nil
+
+        -- 2) Player Attribute kontrolü
+        local okAttrs, attrs = pcall(function() return lp:GetAttributes() end)
+        if okAttrs and type(attrs) == "table" then
+            for k, v in pairs(attrs) do
+                if type(v) == "number" and matchesKeyword(k, EVIDENCE_HUD_KEYWORDS) then
+                    return math.max(0, math.floor(v))
+                end
+            end
+        end
+
+        -- 3) Player altındaki IntValue / NumberValue nesneleri (leaderstats vb.)
+        for _, desc in ipairs(lp:GetDescendants()) do
+            if desc:IsA("IntValue") or desc:IsA("NumberValue") then
+                if matchesKeyword(desc.Name, EVIDENCE_HUD_KEYWORDS) then
+                    RuntimeCache.CounterValueObj = desc
+                    return math.max(0, math.floor(desc.Value))
+                end
+            end
+        end
+
         return nil
     end
 
-    function State.Shared.SetNoclip(enabled)
-        if not CONFIG.NoclipOnMove then return end
-        local character = State.Shared.GetCharParts()
-        if not character then return end
-        for _, part in ipairs(character:GetDescendants()) do
-            if part:IsA("BasePart") then
-                pcall(function() part.CanCollide = not enabled end)
+    function State.EvidenceCounter.GetGuiCount()
+        if RuntimeCache.CounterLabel then
+            local cCur, cMax, cScore = scoreAndParseCounterLabel(RuntimeCache.CounterLabel)
+            if cCur ~= nil and cScore > 0 then
+                return cCur, cMax, "HUD"
+            end
+            RuntimeCache.CounterLabel = nil
+        end
+
+        local lp = LocalPlayer or Players.LocalPlayer
+        local pGui = lp and lp:FindFirstChildOfClass("PlayerGui")
+        if pGui then
+            local bestLbl, bestCur, bestMax, bestScore = nil, nil, nil, -1
+            for _, desc in ipairs(pGui:GetDescendants()) do
+                if desc:IsA("TextLabel") or desc:IsA("TextButton") then
+                    local cur, max, score = scoreAndParseCounterLabel(desc)
+                    if cur ~= nil and score > bestScore then
+                        bestScore = score
+                        bestLbl = desc
+                        bestCur = cur
+                        bestMax = max
+                    end
+                end
+            end
+            if bestLbl then
+                RuntimeCache.CounterLabel = bestLbl
+                return bestCur, bestMax, "HUD"
             end
         end
+
+        local statVal = readPlayerStatCounter()
+        if statVal ~= nil then
+            return statVal, CONFIG.TargetEvidenceCount, "Stat"
+        end
+
+        return nil, nil, nil
     end
 
-    function State.Shared.UnseatIfNeeded()
-        local _, rootPart, humanoid = State.Shared.GetCharParts()
-        if humanoid and (humanoid.Sit or humanoid.SeatPart) then
-            pcall(function()
-                humanoid.Sit = false
-                humanoid.Jump = true
-            end)
-            task.wait(0.22)
-            if rootPart and rootPart.Parent then
-                pcall(function()
-                    rootPart.CFrame = rootPart.CFrame + Vector3.new(0, 2.5, 0)
-                end)
+    function State.EvidenceCounter.Sync()
+        local realCount, detectedMax, source = State.EvidenceCounter.GetGuiCount()
+        if realCount ~= nil then
+            if source == "HUD" and detectedMax and detectedMax >= 1 and detectedMax <= 20 then
+                -- Oyun HUD'ı farklı hedef gösteriyorsa (ör. 5 yerine 8) otomatik hizala
+                if detectedMax ~= CONFIG.TargetEvidenceCount then
+                    CONFIG.TargetEvidenceCount = detectedMax
+                end
             end
-            task.wait(0.1)
+            State.VerifiedCollected = realCount
+            safeUpdateUICounter(realCount)
+            return realCount, detectedMax or CONFIG.TargetEvidenceCount, source
         end
+
+        safeUpdateUICounter(State.VerifiedCollected or State.CurrentCollected or 0)
+        return State.CurrentCollected, CONFIG.TargetEvidenceCount, "Internal"
     end
 
-    function State.Shared.MoveTo(targetCF, offsetVec, checkAliveFn)
-        if not targetCF then return false end
-        if checkAliveFn and not checkAliveFn() then return false end
-
-        local _, rootPart, humanoid = State.Shared.GetCharParts()
-        if not rootPart or not rootPart.Parent then return false end
-
-        if humanoid and (humanoid.Sit or humanoid.SeatPart) then
-            State.Shared.UnseatIfNeeded()
+    function State.EvidenceCounter.RegisterVerified(rootObj, _reason)
+        if rootObj and State.CountedEvidenceObjects[rootObj] then
+            return State.EvidenceCounter.Sync()
+        end
+        if rootObj then
+            State.CountedEvidenceObjects[rootObj] = true
         end
 
-        local goalPos = targetCF.Position + (offsetVec or Vector3.new(0, 1.5, 0))
-        local goalCF = CFrame.new(goalPos)
-        local dist = (rootPart.Position - goalPos).Magnitude
-
-        State.IsMovingOrInteracting = true
-        State.Shared.SetNoclip(true)
-
-        if CONFIG.MovementMode == "Teleport" or dist <= 2.5 then
-            pcall(function()
-                rootPart.CFrame = goalCF
-                rootPart.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
-            end)
-            State.IsMovingOrInteracting = false
-            return (not checkAliveFn) or checkAliveFn()
+        local realCount, detectedMax, source = State.EvidenceCounter.GetGuiCount()
+        if realCount ~= nil then
+            State.VerifiedCollected = realCount
+            safeUpdateUICounter(realCount)
+            return realCount, detectedMax, source
         end
 
-        local speed = tonumber(CONFIG.TweenSpeed) or tonumber(CONFIG.MoveSpeed) or 52
-        if speed < 12 then speed = 52 end
-        local duration = math.clamp(dist / speed, 0.12, 9.0)
+        State.VerifiedCollected = (State.VerifiedCollected or 0) + 1
+        safeUpdateUICounter(State.VerifiedCollected)
+        return State.VerifiedCollected, CONFIG.TargetEvidenceCount, "VerifiedInternal"
+    end
 
-        if State.ActiveTween then
-            pcall(function() State.ActiveTween:Cancel() end)
-            State.ActiveTween = nil
-        end
-
-        local tweenDone = false
-        local tween = TweenServiceLocal:Create(
-            rootPart,
-            TweenInfo.new(duration, Enum.EasingStyle.Linear),
-            { CFrame = goalCF }
-        )
-        State.ActiveTween = tween
-
-        local doneConn = tween.Completed:Connect(function()
-            tweenDone = true
-        end)
-        tween:Play()
-
-        local deadline = os.clock() + duration + 0.7
-        while not tweenDone and os.clock() < deadline do
-            if (checkAliveFn and not checkAliveFn()) or not rootPart.Parent then
-                pcall(function() tween:Cancel() end)
-                break
-            end
-            if CONFIG.NoclipOnMove then
-                State.Shared.SetNoclip(true)
-            end
-            task.wait(0.05)
-        end
-
-        pcall(function() doneConn:Disconnect() end)
-        if State.ActiveTween == tween then
-            State.ActiveTween = nil
-        end
-
-        if rootPart.Parent and ((not checkAliveFn) or checkAliveFn()) then
-            pcall(function()
-                rootPart.AssemblyLinearVelocity = Vector3.new(0, 0, 0)
-            end)
-        end
-
-        State.IsMovingOrInteracting = false
-        return (not checkAliveFn) or checkAliveFn()
+    function State.EvidenceCounter.Reset()
+        table.clear(State.CountedEvidenceObjects)
+        State.VerifiedCollected = 0
+        safeUpdateUICounter(0)
     end
 end
 
--- ==========================================
--- DERİN TEKNE & TESLİMAT MOTORU (V5)
--- (Sürüş, kabin içi, dinamik ofset, 8/8 garanti teslimat)
--- ==========================================
-State.BoatEngine = State.BoatEngine or {}
-State.BoatWatcherActive = true
+local function getBackpackGuiCount()
+    local cur = State.EvidenceCounter.GetGuiCount()
+    return cur
+end
 
+local function syncBackpackGuiCounter()
+    return State.EvidenceCounter.Sync()
+end
+
+-- ==========================================
+-- 4. TEKNE DOĞRULAMA, TEKNEYE GİTME VE TESLİMAT MOTORU (V6)
+-- ==========================================
 do
-    local WorkspaceLocal = Workspace or game:GetService("Workspace")
-    local PlayersService = game:GetService("Players")
-
-    local BOAT_KEYWORDS = { "boat", "ship", "yacht", "raft", "ferry", "vessel", "jetski", "dinghy", "detectiveboat", "coastguard" }
-    local DEPOSIT_KEYWORDS = { "deposit", "deliver", "evidence", "place", "drop", "submit", "put", "stash", "turn in", "dropoff", "crate", "box", "container", "bag", "chest", "case", "kanit", "teslim" }
-    local REJECT_DEPOSIT_KEYWORDS = { "sit", "drive", "steer", "pilot", "seat", "exit", "leave", "horn", "light", "anchor", "open door", "close door", "lobby", "facility" }
+    local BOAT_KEYWORDS = {
+        "boat", "ship", "yacht", "raft", "ferry", "vessel", "jetski",
+        "dinghy", "detectiveboat", "coastguard", "tekne", "gemi",
+    }
+    local DEPOSIT_KEYWORDS = {
+        "deposit", "deliver", "evidence", "place", "drop", "submit", "put",
+        "stash", "turn in", "dropoff", "crate", "box", "container", "bag",
+        "chest", "case", "kanit", "kanıt", "teslim",
+    }
+    local STRICT_DEPOSIT_KEYWORDS = {
+        "deposit", "deliver", "turn in", "dropoff", "submit", "stash",
+        "place evidence", "drop evidence", "teslim", "bırak",
+    }
+    local REJECT_DEPOSIT_KEYWORDS = {
+        "sit", "drive", "steer", "pilot", "seat", "exit", "leave", "horn",
+        "light", "anchor", "open door", "close door", "lobby", "facility",
+    }
 
     local isDepositing = false
     local lastMapScanAt = 0
 
     local function hasKeyword(str, list)
         if not str or str == "" then return false end
-        local low = string.lower(str)
+        local low = string.lower(tostring(str))
         for _, kw in ipairs(list) do
             if string.find(low, kw, 1, true) then
                 return true
@@ -1441,6 +1370,7 @@ do
     end
 
     local function promptText(inst)
+        if not inst then return "" end
         if inst:IsA("ProximityPrompt") then
             return string.lower((inst.ActionText or "") .. " " .. (inst.ObjectText or "") .. " " .. (inst.Name or ""))
         end
@@ -1452,10 +1382,12 @@ do
         local cur = part
         local bestModel = nil
         local depth = 0
-        while cur and cur ~= WorkspaceLocal and depth < 8 do
-            depth = depth + 1
-            if cur:IsA("Model") and not PlayersService:GetPlayerFromCharacter(cur) then
-                if hasKeyword(cur.Name, BOAT_KEYWORDS) or cur:FindFirstChildWhichIsA("VehicleSeat", true) then
+        while cur and cur ~= Workspace and depth < 8 do
+            depth += 1
+            if cur:IsA("Model") and not Players:GetPlayerFromCharacter(cur) then
+                if hasKeyword(cur.Name, BOAT_KEYWORDS)
+                    or matchesKeyword(cur.Name, CONFIG.BoatNames)
+                    or cur:FindFirstChildWhichIsA("VehicleSeat", true) then
                     return cur
                 end
                 if not bestModel then
@@ -1465,6 +1397,49 @@ do
             cur = cur.Parent
         end
         return bestModel
+    end
+
+    local function isInstanceOnKnownBoat(inst)
+        if not inst or not inst.Parent then return false end
+        if BoatMemory.BoatModel and BoatMemory.BoatModel.Parent and inst:IsDescendantOf(BoatMemory.BoatModel) then
+            return true
+        end
+        local m = findBoatModelFromPart(inst)
+        if m and (hasKeyword(m.Name, BOAT_KEYWORDS) or matchesKeyword(m.Name, CONFIG.BoatNames) or m:FindFirstChildWhichIsA("VehicleSeat", true)) then
+            return true
+        end
+        return false
+    end
+
+    function State.BoatEngine.IsDepositPrompt(prompt, strict)
+        if not prompt or not prompt.Parent then return false end
+        if not (prompt:IsA("ProximityPrompt") or prompt:IsA("ClickDetector")) then return false end
+        if prompt == BoatMemory.DepositPrompt then return true end
+
+        local pName = prompt.Parent and string.lower(prompt.Parent.Name) or ""
+        local combined = promptText(prompt) .. " " .. pName
+        if hasKeyword(combined, REJECT_DEPOSIT_KEYWORDS) then
+            return false
+        end
+
+        if hasKeyword(combined, STRICT_DEPOSIT_KEYWORDS) then
+            return true
+        end
+
+        if isInstanceOnKnownBoat(prompt) then
+            if hasKeyword(combined, DEPOSIT_KEYWORDS) then
+                return true
+            end
+            if not strict then
+                return true
+            end
+        end
+
+        if not strict and hasKeyword(combined, DEPOSIT_KEYWORDS) and hasKeyword(combined, BOAT_KEYWORDS) then
+            return true
+        end
+
+        return false
     end
 
     local function pickBoatReferencePart(model, fallbackPart)
@@ -1495,7 +1470,9 @@ do
                 local combined = txt .. " " .. pName
                 if not hasKeyword(combined, REJECT_DEPOSIT_KEYWORDS) then
                     local score = 1
-                    if hasKeyword(combined, DEPOSIT_KEYWORDS) then
+                    if hasKeyword(combined, STRICT_DEPOSIT_KEYWORDS) then
+                        score = 15
+                    elseif hasKeyword(combined, DEPOSIT_KEYWORDS) then
                         score = 10
                     elseif desc:IsA("ProximityPrompt") and desc.Enabled then
                         score = 3
@@ -1516,33 +1493,30 @@ do
         return bestPrompt, bestTouch
     end
 
-    -- Oyuncunun sürdüğü veya üstünde durduğu tekneyi anında tespit eder
     local function detectBoatUnderPlayer(strictBoatCheck)
-        local character, rootPart, humanoid = State.Shared.GetCharParts()
+        local character, rootPart, humanoid = getCharacterParts()
         if not rootPart then return nil, nil end
 
-        -- 1) Tekne koltuğunda oturuyorsa / sürüyorsa
         if humanoid and humanoid.SeatPart and humanoid.SeatPart.Parent then
             local seat = humanoid.SeatPart
             local model = findBoatModelFromPart(seat)
             local isBoatLike = seat:IsA("VehicleSeat")
-                or (model and (hasKeyword(model.Name, BOAT_KEYWORDS) or model:FindFirstChildWhichIsA("VehicleSeat", true) ~= nil))
+                or (model and (hasKeyword(model.Name, BOAT_KEYWORDS) or matchesKeyword(model.Name, CONFIG.BoatNames) or model:FindFirstChildWhichIsA("VehicleSeat", true) ~= nil))
             if isBoatLike or not strictBoatCheck then
                 return model, pickBoatReferencePart(model, seat)
             end
         end
 
-        -- 2) Ayak altı raycast (teknenin içinde ayakta duruyorsa)
         local rayParams = RaycastParams.new()
         rayParams.FilterType = Enum.RaycastFilterType.Exclude
         rayParams.FilterDescendantsInstances = character and { character } or {}
+        rayParams.IgnoreWater = true
 
-        local hit = WorkspaceLocal:Raycast(rootPart.Position + Vector3.new(0, 1, 0), Vector3.new(0, -16, 0), rayParams)
-        if hit and hit.Instance and hit.Instance:IsA("BasePart") and hit.Instance ~= WorkspaceLocal.Terrain then
+        local hit = Workspace:Raycast(rootPart.Position + Vector3.new(0, 1, 0), Vector3.new(0, -16, 0), rayParams)
+        if hit and hit.Instance and hit.Instance:IsA("BasePart") and hit.Instance ~= Workspace.Terrain then
             local model = findBoatModelFromPart(hit.Instance)
-            local isBoatLike = (model and (hasKeyword(model.Name, BOAT_KEYWORDS) or model:FindFirstChildWhichIsA("VehicleSeat", true) ~= nil))
+            local isBoatLike = (model and (hasKeyword(model.Name, BOAT_KEYWORDS) or matchesKeyword(model.Name, CONFIG.BoatNames) or model:FindFirstChildWhichIsA("VehicleSeat", true) ~= nil))
                 or hasKeyword(hit.Instance.Name, BOAT_KEYWORDS)
-                or (not hit.Instance.Anchored)
             if isBoatLike then
                 return model, pickBoatReferencePart(model, hit.Instance)
             end
@@ -1563,95 +1537,190 @@ do
                 BoatMemory.RelativeOffset = ref.CFrame:ToObjectSpace(standCF)
                 BoatMemory.DepositCFrame = standCF
             else
-                BoatMemory.RelativeOffset = BoatMemory.RelativeOffset or CFrame.new(0, 4.5, 0)
+                BoatMemory.RelativeOffset = BoatMemory.RelativeOffset or CFrame.new(0, 4.2, 0)
                 BoatMemory.DepositCFrame = ref.CFrame:ToWorldSpace(BoatMemory.RelativeOffset)
             end
         elseif standCF then
             BoatMemory.DepositCFrame = standCF
         end
 
-        if model then
+        if model and model.Parent then
             local prompt, touchPart = scanBoatInteractablesOnModel(model)
             if prompt then BoatMemory.DepositPrompt = prompt end
             if touchPart then BoatMemory.DepositTouchPart = touchPart end
         end
 
-        BoatMemory.Verified = true
+        local hasLiveRef = (BoatMemory.DepositPrompt and BoatMemory.DepositPrompt:IsDescendantOf(Workspace))
+            or (BoatMemory.DepositTouchPart and BoatMemory.DepositTouchPart:IsDescendantOf(Workspace))
+            or (BoatMemory.RefPart and BoatMemory.RefPart:IsDescendantOf(Workspace))
+            or (BoatMemory.BoatModel and BoatMemory.BoatModel:IsDescendantOf(Workspace))
+
+        BoatMemory.Verified = (hasLiveRef == true) or (manualLock == true and BoatMemory.DepositCFrame ~= nil)
+        BoatMemory.VerifiedAt = os.clock()
         BoatMemory.LastDetectSource = sourceTag or "Otomatik"
+
         if manualLock then
             BoatMemory.ManualLocked = true
-            updateUIBoat("Kayıtlı (Kilitli)")
+            safeUpdateUIBoat(hasLiveRef and "Doğrulandı (Dinamik Kilit)" or "Kayıtlı (Sabit Kilit)")
+        elseif BoatMemory.Verified then
+            safeUpdateUIBoat("Doğrulandı (" .. tostring(BoatMemory.LastDetectSource) .. ")")
         else
-            updateUIBoat("Hazır (" .. tostring(BoatMemory.LastDetectSource) .. ")")
+            safeUpdateUIBoat("Doğrulanamadı")
         end
     end
 
-    -- Tekne hareket etse bile güncel dünya CFrame'ini hesaplar
     function State.BoatEngine.GetLiveDepositCFrame()
-        if BoatMemory.DepositPrompt and BoatMemory.DepositPrompt.Parent then
-            local pcf = State.Shared.GetTargetCFrame(BoatMemory.DepositPrompt, false)
-            if pcf then return pcf end
+        if BoatMemory.DepositPrompt and BoatMemory.DepositPrompt:IsDescendantOf(Workspace) then
+            local pcf = getTargetCFrame(BoatMemory.DepositPrompt)
+            if pcf then
+                BoatMemory.DepositCFrame = pcf
+                return pcf
+            end
         end
 
-        if BoatMemory.DepositTouchPart and BoatMemory.DepositTouchPart.Parent then
+        if BoatMemory.DepositTouchPart and BoatMemory.DepositTouchPart:IsDescendantOf(Workspace) then
+            BoatMemory.DepositCFrame = BoatMemory.DepositTouchPart.CFrame
             return BoatMemory.DepositTouchPart.CFrame
         end
 
-        if BoatMemory.RefPart and BoatMemory.RefPart.Parent then
-            if BoatMemory.RelativeOffset then
-                return BoatMemory.RefPart.CFrame:ToWorldSpace(BoatMemory.RelativeOffset)
+        if BoatMemory.RefPart and BoatMemory.RefPart:IsDescendantOf(Workspace) then
+            local cf = BoatMemory.RelativeOffset
+                and BoatMemory.RefPart.CFrame:ToWorldSpace(BoatMemory.RelativeOffset)
+                or (BoatMemory.RefPart.CFrame + Vector3.new(0, 4.0, 0))
+            BoatMemory.DepositCFrame = cf
+            return cf
+        end
+
+        if BoatMemory.DepositPart and BoatMemory.DepositPart:IsDescendantOf(Workspace) then
+            local cf = BoatMemory.RelativeOffset
+                and BoatMemory.DepositPart.CFrame:ToWorldSpace(BoatMemory.RelativeOffset)
+                or (BoatMemory.DepositPart.CFrame + Vector3.new(0, 4.0, 0))
+            BoatMemory.DepositCFrame = cf
+            return cf
+        end
+
+        if BoatMemory.BoatModel and BoatMemory.BoatModel:IsDescendantOf(Workspace) then
+            local mcf = getTargetCFrame(BoatMemory.BoatModel)
+            if mcf then
+                local cf = mcf + Vector3.new(0, 4.0, 0)
+                BoatMemory.DepositCFrame = cf
+                return cf
             end
-            return BoatMemory.RefPart.CFrame + Vector3.new(0, 4, 0)
         end
 
-        if BoatMemory.DepositPart and BoatMemory.DepositPart.Parent then
-            if BoatMemory.RelativeOffset then
-                return BoatMemory.DepositPart.CFrame:ToWorldSpace(BoatMemory.RelativeOffset)
-            end
-            return BoatMemory.DepositPart.CFrame + Vector3.new(0, 4, 0)
+        if BoatMemory.ManualLocked and BoatMemory.DepositCFrame then
+            return BoatMemory.DepositCFrame
         end
 
-        if BoatMemory.BoatModel and BoatMemory.BoatModel.Parent then
-            local mcf = State.Shared.GetTargetCFrame(BoatMemory.BoatModel, true)
-            if mcf then return mcf + Vector3.new(0, 4, 0) end
-        end
-
-        return BoatMemory.DepositCFrame
+        return nil
     end
 
-    -- Haritada tekneyi donma yapmadan tarar
+    -- Gerçek tekne doğrulama aracı: canlı parça, prompt, mesafe ve geçerlilik kontrolü
+    function State.BoatEngine.VerifyBoat(forceRescan)
+        -- Ölmüş/haritadan silinmiş referansları temizle
+        if BoatMemory.DepositPrompt and not BoatMemory.DepositPrompt:IsDescendantOf(Workspace) then
+            BoatMemory.DepositPrompt = nil
+        end
+        if BoatMemory.DepositTouchPart and not BoatMemory.DepositTouchPart:IsDescendantOf(Workspace) then
+            BoatMemory.DepositTouchPart = nil
+        end
+        if BoatMemory.RefPart and not BoatMemory.RefPart:IsDescendantOf(Workspace) then
+            BoatMemory.RefPart = nil
+        end
+        if BoatMemory.DepositPart and not BoatMemory.DepositPart:IsDescendantOf(Workspace) then
+            BoatMemory.DepositPart = nil
+        end
+        if BoatMemory.BoatModel and not BoatMemory.BoatModel:IsDescendantOf(Workspace) then
+            BoatMemory.BoatModel = nil
+        end
+
+        local liveCF = State.BoatEngine.GetLiveDepositCFrame()
+        if (not liveCF) or forceRescan then
+            State.BoatEngine.ScanBoat(true)
+            liveCF = State.BoatEngine.GetLiveDepositCFrame()
+        end
+
+        if not liveCF then
+            BoatMemory.Verified = false
+            safeUpdateUIBoat("Bulunamadı (Bin / Kaydet)")
+            return false, { Valid = false, Reason = "Tekne veya teslimat noktası bulunamadı" }
+        end
+
+        -- Model yaşıyorsa eksik prompt/touch referansını tazele
+        if BoatMemory.BoatModel and BoatMemory.BoatModel:IsDescendantOf(Workspace) then
+            if not BoatMemory.DepositPrompt or not BoatMemory.DepositTouchPart then
+                local p, t = scanBoatInteractablesOnModel(BoatMemory.BoatModel)
+                if p then BoatMemory.DepositPrompt = p end
+                if t then BoatMemory.DepositTouchPart = t end
+            end
+        end
+
+        local _, rootPart = getCharacterParts()
+        local dist = rootPart and math.floor((rootPart.Position - liveCF.Position).Magnitude) or -1
+        local hasInteract = (BoatMemory.DepositPrompt ~= nil) or (BoatMemory.DepositTouchPart ~= nil)
+        local isDynamic = (BoatMemory.RefPart ~= nil) or (BoatMemory.BoatModel ~= nil)
+
+        BoatMemory.Verified = true
+        BoatMemory.VerifiedAt = os.clock()
+
+        local tag
+        if BoatMemory.ManualLocked then
+            tag = isDynamic and "Kilitli+Dinamik" or "Kilitli"
+        elseif hasInteract then
+            tag = "Doğrulandı+Teslimat"
+        elseif isDynamic then
+            tag = "Doğrulandı"
+        else
+            tag = "Konum Hazır"
+        end
+
+        if dist >= 0 then
+            safeUpdateUIBoat(string.format("%s (%dm)", tag, dist))
+        else
+            safeUpdateUIBoat(tag)
+        end
+
+        return true, {
+            Valid = true,
+            CFrame = liveCF,
+            Distance = dist,
+            HasInteract = hasInteract,
+            IsDynamic = isDynamic,
+            ManualLocked = BoatMemory.ManualLocked == true,
+            Source = BoatMemory.LastDetectSource,
+        }
+    end
+
     function State.BoatEngine.ScanBoat(forceMapScan)
-        -- 1) Önce oyuncunun sürdüğü / içinde durduğu tekneye bak
         local underModel, underRef = detectBoatUnderPlayer(true)
         if underModel or underRef then
-            local _, rootPart = State.Shared.GetCharParts()
+            local _, rootPart = getCharacterParts()
             if not BoatMemory.ManualLocked then
                 bindBoatMemory(underModel, underRef, rootPart and rootPart.CFrame or nil, false, "Sürüş/İçinde")
-            elseif underRef and (not BoatMemory.RefPart or not BoatMemory.RefPart.Parent) then
+            elseif underRef and (not BoatMemory.RefPart or not BoatMemory.RefPart:IsDescendantOf(Workspace)) then
                 BoatMemory.BoatModel = underModel or BoatMemory.BoatModel
                 BoatMemory.RefPart = underRef
                 BoatMemory.DepositPart = underRef
-                updateUIBoat("Kayıtlı (Dinamik)")
+                BoatMemory.Verified = true
+                safeUpdateUIBoat("Kayıtlı (Dinamik)")
             end
             return true
         end
 
-        -- 2) Zaten geçerli bir kayıt varsa koru
-        if State.BoatEngine.GetLiveDepositCFrame() then
-            updateUIBoat(BoatMemory.ManualLocked and "Kayıtlı (Kilitli)" or ("Hazır (" .. tostring(BoatMemory.LastDetectSource or "Hafıza") .. ")"))
+        if not forceMapScan and State.BoatEngine.GetLiveDepositCFrame() then
+            BoatMemory.Verified = true
             return true
         end
 
-        -- 3) Harita taraması (sık çağrıyı engelle)
         local now = os.clock()
         if not forceMapScan and (now - lastMapScanAt) < 7 then
             return false
         end
         lastMapScanAt = now
 
-        local _, rootPart = State.Shared.GetCharParts()
-        local playerPos = rootPart and rootPart.Position or Vector3.new(0, 0, 0)
-        local descendants = WorkspaceLocal:GetDescendants()
+        local _, rootPart = getCharacterParts()
+        local playerPos = rootPart and rootPart.Position or Vector3.zero
+        local descendants = Workspace:GetDescendants()
 
         local bestModel, bestRef, bestPrompt, bestTouch = nil, nil, nil, nil
         local bestScore = -1
@@ -1662,15 +1731,16 @@ do
                 task.wait()
             end
             local obj = descendants[i]
-            if obj and obj.Parent and not State.Shared.IsPlayerDescendant(obj) then
+            if obj and obj.Parent and not isPlayerCharacterDescendant(obj) then
                 if obj:IsA("ProximityPrompt") or obj:IsA("ClickDetector") then
                     local txt = promptText(obj)
                     local pName = obj.Parent and string.lower(obj.Parent.Name) or ""
                     local combined = txt .. " " .. pName
-                    if hasKeyword(combined, DEPOSIT_KEYWORDS) and not hasKeyword(combined, REJECT_DEPOSIT_KEYWORDS) then
-                        local cf = State.Shared.GetTargetCFrame(obj, false)
+                    if (hasKeyword(combined, STRICT_DEPOSIT_KEYWORDS) or (hasKeyword(combined, DEPOSIT_KEYWORDS) and isInstanceOnKnownBoat(obj)))
+                        and not hasKeyword(combined, REJECT_DEPOSIT_KEYWORDS) then
+                        local cf = getTargetCFrame(obj)
                         if cf then
-                            local score = 100
+                            local score = hasKeyword(combined, STRICT_DEPOSIT_KEYWORDS) and 110 or 95
                             local dist = (cf.Position - playerPos).Magnitude
                             if score > bestScore or (score == bestScore and dist < bestDist) then
                                 bestScore = score
@@ -1683,8 +1753,9 @@ do
                     end
                 elseif obj:IsA("VehicleSeat") then
                     local model = findBoatModelFromPart(obj)
-                    local isNamedBoat = (model and hasKeyword(model.Name, BOAT_KEYWORDS)) or hasKeyword(obj.Name, BOAT_KEYWORDS)
-                    local score = isNamedBoat and 80 or 55
+                    local isNamedBoat = (model and (hasKeyword(model.Name, BOAT_KEYWORDS) or matchesKeyword(model.Name, CONFIG.BoatNames)))
+                        or hasKeyword(obj.Name, BOAT_KEYWORDS)
+                    local score = isNamedBoat and 85 or 55
                     local dist = (obj.Position - playerPos).Magnitude
                     if score > bestScore or (score == bestScore and dist < bestDist) then
                         bestScore = score
@@ -1692,10 +1763,10 @@ do
                         bestModel = model
                         bestRef = obj
                     end
-                elseif obj:IsA("Model") and hasKeyword(obj.Name, BOAT_KEYWORDS) then
+                elseif obj:IsA("Model") and (hasKeyword(obj.Name, BOAT_KEYWORDS) or matchesKeyword(obj.Name, CONFIG.BoatNames)) then
                     local ref = pickBoatReferencePart(obj, nil)
                     if ref then
-                        local score = 65
+                        local score = 72
                         local dist = (ref.Position - playerPos).Magnitude
                         if score > bestScore or (score == bestScore and dist < bestDist) then
                             bestScore = score
@@ -1711,71 +1782,98 @@ do
         if bestPrompt or bestRef or bestModel then
             if bestPrompt then BoatMemory.DepositPrompt = bestPrompt end
             if bestTouch then BoatMemory.DepositTouchPart = bestTouch end
-            local cf = bestPrompt and State.Shared.GetTargetCFrame(bestPrompt, false)
-                or (bestRef and (bestRef.CFrame + Vector3.new(0, 4, 0)))
+            local cf = bestPrompt and getTargetCFrame(bestPrompt)
+                or (bestRef and (bestRef.CFrame + Vector3.new(0, 4.0, 0)))
             bindBoatMemory(bestModel, bestRef, cf, false, "Harita")
             return true
         end
 
-        updateUIBoat("Bulunamadı (Bin / Kaydet)")
+        BoatMemory.Verified = false
+        safeUpdateUIBoat("Bulunamadı (Bin / Kaydet)")
         return false
     end
 
-    -- 'Tekne / Deposit Konumu Kaydet' butonu - HER KOŞULDA KESİN KAYDEDER
     function State.BoatEngine.SealManualPoint()
-        local _, rootPart = State.Shared.GetCharParts()
+        local _, rootPart = getCharacterParts()
         if not rootPart then
-            updateUIStatus("Karakter hazır değil, tekne kaydedilemedi.")
+            safeUpdateUIStatus("Karakter hazır değil, tekne kaydedilemedi.")
             return false
         end
 
-        -- Sürüşte veya teknenin içindeyken dinamik parça yakala
         local model, refPart = detectBoatUnderPlayer(false)
 
-        -- Yakın çevrede (25 stud) tekne/VehicleSeat varsa ona da bağla
         if not refPart then
-            local overlap = OverlapParams.new()
-            overlap.FilterType = Enum.RaycastFilterType.Exclude
-            local character = State.Shared.GetCharParts()
-            overlap.FilterDescendantsInstances = character and { character } or {}
-            local ok, parts = pcall(function()
-                return WorkspaceLocal:GetPartBoundsInRadius(rootPart.Position, 25, overlap)
-            end)
-            if ok and parts then
-                for _, part in ipairs(parts) do
-                    if part and part.Parent and not State.Shared.IsPlayerDescendant(part) then
-                        if part:IsA("VehicleSeat") or hasKeyword(part.Name, BOAT_KEYWORDS) then
-                            model = findBoatModelFromPart(part)
-                            refPart = pickBoatReferencePart(model, part)
-                            break
-                        end
+            local parts = getNearbyPartsSafe(rootPart.Position, 25)
+            for _, part in ipairs(parts) do
+                if part and part.Parent and not isPlayerCharacterDescendant(part) then
+                    if part:IsA("VehicleSeat")
+                        or hasKeyword(part.Name, BOAT_KEYWORDS)
+                        or matchesKeyword(part.Name, CONFIG.BoatNames) then
+                        model = findBoatModelFromPart(part)
+                        refPart = pickBoatReferencePart(model, part)
+                        break
                     end
                 end
             end
         end
 
-        -- Eski üst fonksiyon varsa sessizce çağır ama başarısız olsa bile kendi kaydımızı uygula
-        if typeof(sealManualBoatDepositPoint) == "function" then
-            pcall(sealManualBoatDepositPoint)
-        end
-
         bindBoatMemory(model, refPart, rootPart.CFrame, true, refPart and "Dinamik Kilit" or "Sabit Kilit")
 
         if refPart then
-            updateUIStatus("Tekne kilitlendi (hareket etse de takip edilir)!")
+            safeUpdateUIStatus("Tekne doğrulandı ve dinamik kilitlendi (hareket etse de takip edilir)!")
         else
-            updateUIStatus("Mevcut konum Tekne/Deposit noktası olarak kilitlendi!")
+            safeUpdateUIStatus("Mevcut konum Tekne/Deposit noktası olarak kilitlendi!")
         end
         return true
     end
 
-    local function triggerSingleDepositInteract(inst)
+    -- Tekneye doğrudan ve hareket/akış telafili gitme fonksiyonu
+    function State.BoatEngine.GoToBoat(checkAliveFn)
+        local valid, info = State.BoatEngine.VerifyBoat(false)
+        if not valid then
+            safeUpdateUIStatus("Tekne aranıyor...")
+            valid, info = State.BoatEngine.VerifyBoat(true)
+        end
+        if not valid or not info or not info.CFrame then
+            safeUpdateUIStatus("Tekne bulunamadı! Tekneye binin veya 'Tekne Kaydet'e basın.")
+            return false, nil
+        end
+
+        local _, rootPart, humanoid = getCharacterParts()
+        if not rootPart then
+            safeUpdateUIStatus("Karakter hazır değil, tekneye gidilemedi.")
+            return false, nil
+        end
+
+        unseatCharacter(humanoid, rootPart)
+        requestStreamAt(info.CFrame.Position)
+        safeUpdateUIStatus("Tekneye gidiliyor...")
+
+        local arrived = moveToCFrame(info.CFrame, Vector3.new(0, 2.2, 0), checkAliveFn)
+        if not arrived then
+            return false, nil
+        end
+
+        -- Hareket sırasında tekne sürüklendiyse son canlı konuma hizala
+        local liveAfter = State.BoatEngine.GetLiveDepositCFrame()
+        local _, rpAfter = getCharacterParts()
+        if liveAfter and rpAfter and (rpAfter.Position - liveAfter.Position).Magnitude > 6.5 then
+            if (not checkAliveFn) or checkAliveFn() then
+                arrived = moveToCFrame(liveAfter, Vector3.new(0, 2.2, 0), checkAliveFn)
+            end
+        end
+
+        State.BoatEngine.VerifyBoat(false)
+        return arrived, State.BoatEngine.GetLiveDepositCFrame() or info.CFrame
+    end
+
+    local function triggerSingleDepositInteract(inst, checkAliveFn)
         if not inst or not inst.Parent then return false end
-        local cf = State.Shared.GetTargetCFrame(inst, false)
-        local _, rootPart = State.Shared.GetCharParts()
-        if cf and rootPart and (rootPart.Position - cf.Position).Magnitude > 8 then
-            State.Shared.MoveTo(cf, Vector3.new(0, 1.5, 0), nil)
-            task.wait(0.15)
+        local cf = getTargetCFrame(inst)
+        local _, rootPart = getCharacterParts()
+        if cf and rootPart and (rootPart.Position - cf.Position).Magnitude > 9 then
+            moveToCFrame(cf, Vector3.new(0, 1.8, 0), checkAliveFn)
+            task.wait(0.14)
         end
 
         if inst:IsA("ProximityPrompt") then
@@ -1800,7 +1898,7 @@ do
             if not fired and inst.Parent and inst.Enabled then
                 local hold = inst.HoldDuration or 0
                 pcall(function() inst:InputHoldBegin() end)
-                task.wait(math.max(hold + 0.2, 0.25))
+                task.wait(math.max(hold + 0.22, 0.25))
                 pcall(function() inst:InputHoldEnd() end)
                 task.wait(0.22)
             end
@@ -1823,29 +1921,11 @@ do
         return false
     end
 
-    -- 8/8 veya manuel 'Tekneye Şimdi Teslim Et' aksiyonu
     function State.BoatEngine.DepositAtBoat(fromAutoLoop)
         if isDepositing then return false end
         isDepositing = true
 
         local ok, result = pcall(function()
-            local liveCF = State.BoatEngine.GetLiveDepositCFrame()
-            if not liveCF then
-                updateUIStatus("Tekne aranıyor...")
-                State.BoatEngine.ScanBoat(true)
-                liveCF = State.BoatEngine.GetLiveDepositCFrame()
-            end
-
-            if not liveCF then
-                updateUIStatus("Tekne bulunamadı! Tekneye binin veya 'Tekne Kaydet'e basın.")
-                updateUIBoat("Bulunamadı!")
-                return false
-            end
-
-            local startCount = State.CurrentCollected
-            updateUIStatus("Tekneye gidiliyor...")
-            State.Shared.UnseatIfNeeded()
-
             local checkAlive = function()
                 if fromAutoLoop then
                     return genv.AutoDetective == true
@@ -1853,16 +1933,16 @@ do
                 return true
             end
 
-            local arrived = State.Shared.MoveTo(liveCF, Vector3.new(0, 2.0, 0), checkAlive)
+            local startCount = select(1, syncBackpackGuiCounter()) or State.CurrentCollected or 0
+            local arrived = State.BoatEngine.GoToBoat(checkAlive)
             if not arrived then return false end
 
-            task.wait(0.35)
-            updateUIStatus("Teknede teslimat noktası taranıyor...")
+            task.wait(0.32)
+            safeUpdateUIStatus("Teknede teslimat noktası taranıyor...")
 
-            local _, rootPart = State.Shared.GetCharParts()
+            local _, rootPart = getCharacterParts()
             if not rootPart then return false end
 
-            -- Tekneye yaklaşınca ortaya çıkan prompt / click / touch adaylarını topla
             local interactCandidates = {}
             local touchCandidates = {}
             local seen = {}
@@ -1873,45 +1953,37 @@ do
                 if inst:IsA("ProximityPrompt") and not inst.Enabled then return end
                 local combined = promptText(inst) .. " " .. (inst.Parent and string.lower(inst.Parent.Name) or "")
                 if hasKeyword(combined, REJECT_DEPOSIT_KEYWORDS) then return end
-                local bonus = hasKeyword(combined, DEPOSIT_KEYWORDS) and 10 or 0
+                local bonus = hasKeyword(combined, STRICT_DEPOSIT_KEYWORDS) and 20
+                    or (hasKeyword(combined, DEPOSIT_KEYWORDS) and 10 or 0)
                 table.insert(interactCandidates, { Inst = inst, Score = priority + bonus })
             end
 
-            if BoatMemory.DepositPrompt and BoatMemory.DepositPrompt.Parent then
-                addInteract(BoatMemory.DepositPrompt, 20)
+            if BoatMemory.DepositPrompt and BoatMemory.DepositPrompt:IsDescendantOf(Workspace) then
+                addInteract(BoatMemory.DepositPrompt, 25)
             end
 
-            if BoatMemory.BoatModel and BoatMemory.BoatModel.Parent then
+            if BoatMemory.BoatModel and BoatMemory.BoatModel:IsDescendantOf(Workspace) then
                 for _, desc in ipairs(BoatMemory.BoatModel:GetDescendants()) do
                     if desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector") then
-                        addInteract(desc, 5)
+                        addInteract(desc, 6)
                     elseif desc:IsA("TouchTransmitter") and desc.Parent and desc.Parent:IsA("BasePart") then
                         table.insert(touchCandidates, desc.Parent)
                     end
                 end
             end
 
-            -- Yakın çevrede (30 stud) harita üzerindeki deposit/box promptlarını da kontrol et
-            local character = State.Shared.GetCharParts()
-            local overlap = OverlapParams.new()
-            overlap.FilterType = Enum.RaycastFilterType.Exclude
-            overlap.FilterDescendantsInstances = character and { character } or {}
-            local okParts, nearParts = pcall(function()
-                return WorkspaceLocal:GetPartBoundsInRadius(rootPart.Position, 30, overlap)
-            end)
-            if okParts and nearParts then
-                for _, part in ipairs(nearParts) do
-                    if part and part.Parent and not State.Shared.IsPlayerDescendant(part) then
-                        for _, child in ipairs(part:GetDescendants()) do
-                            if child:IsA("ProximityPrompt") or child:IsA("ClickDetector") then
-                                addInteract(child, 3)
-                            elseif child:IsA("TouchTransmitter") and child.Parent and child.Parent:IsA("BasePart") then
-                                if hasKeyword(child.Parent.Name, DEPOSIT_KEYWORDS) then
-                                    table.insert(touchCandidates, child.Parent)
-                                end
+            local nearParts = getNearbyPartsSafe(rootPart.Position, 32)
+            for _, part in ipairs(nearParts) do
+                if part and part.Parent and not isPlayerCharacterDescendant(part) then
+                    collectPartInteractives(part, function(child)
+                        if child:IsA("ProximityPrompt") or child:IsA("ClickDetector") then
+                            addInteract(child, 3)
+                        elseif child:IsA("TouchTransmitter") and child.Parent and child.Parent:IsA("BasePart") then
+                            if hasKeyword(child.Parent.Name, DEPOSIT_KEYWORDS) then
+                                table.insert(touchCandidates, child.Parent)
                             end
                         end
-                    end
+                    end)
                 end
             end
 
@@ -1921,23 +1993,22 @@ do
             for i = 1, math.min(#interactCandidates, 4) do
                 if not checkAlive() then break end
                 local cand = interactCandidates[i]
-                updateUIStatus("Kanıt teslim ediliyor...")
-                if triggerSingleDepositInteract(cand.Inst) then
+                safeUpdateUIStatus("Kanıt teslim ediliyor...")
+                if triggerSingleDepositInteract(cand.Inst, checkAlive) then
                     anyTriggered = true
                     BoatMemory.DepositPrompt = cand.Inst
                 end
-                if typeof(syncBackpackGuiCounter) == "function" then
-                    pcall(syncBackpackGuiCounter)
-                end
-                if State.CurrentCollected < startCount or State.CurrentCollected == 0 then
+                task.wait(0.25)
+                local curCount = select(1, syncBackpackGuiCounter())
+                if curCount < startCount or curCount == 0 then
                     break
                 end
-                task.wait(0.2)
             end
 
-            -- Dokunma tabanlı teslimat noktaları
-            if State.CurrentCollected >= startCount and #touchCandidates > 0 then
+            local curAfterInteract = select(1, syncBackpackGuiCounter())
+            if curAfterInteract >= startCount and #touchCandidates > 0 then
                 for i = 1, math.min(#touchCandidates, 3) do
+                    if not checkAlive() then break end
                     local tp = touchCandidates[i]
                     if tp and tp.Parent and rootPart and rootPart.Parent then
                         if typeof(firetouchinterest) == "function" then
@@ -1946,35 +2017,32 @@ do
                             pcall(firetouchinterest, rootPart, tp, 1)
                             anyTriggered = true
                         else
-                            State.Shared.MoveTo(tp.CFrame, Vector3.new(0, 1, 0), checkAlive)
+                            moveToCFrame(tp.CFrame, Vector3.new(0, 1.2, 0), checkAlive)
                             task.wait(0.25)
                             anyTriggered = true
                         end
                     end
                 end
+                task.wait(0.25)
+                curAfterInteract = select(1, syncBackpackGuiCounter())
             end
 
-            -- Çanta sayacı hâlâ düşmediyse üst bloktaki orijinal teslimat fonksiyonunu yedek olarak dene
-            if typeof(syncBackpackGuiCounter) == "function" then
-                pcall(syncBackpackGuiCounter)
-            end
-            if State.CurrentCollected >= CONFIG.TargetEvidenceCount and typeof(depositEvidenceAtBoat) == "function" then
-                pcall(depositEvidenceAtBoat)
-                task.wait(0.35)
-                if typeof(syncBackpackGuiCounter) == "function" then
-                    pcall(syncBackpackGuiCounter)
+            if curAfterInteract < startCount or (startCount > 0 and curAfterInteract == 0) then
+                if curAfterInteract == 0 then
+                    table.clear(State.CountedEvidenceObjects)
+                    State.VerifiedCollected = 0
                 end
-            end
-
-            if State.CurrentCollected < startCount or State.CurrentCollected == 0 then
-                updateUIStatus("Kanıtlar tekneye teslim edildi!")
+                safeUpdateUIStatus("Kanıtlar tekneye doğrulamalı olarak teslim edildi!")
                 return true
             elseif anyTriggered then
-                updateUICounter(0)
-                updateUIStatus("Teslimat tetiklendi, sayaç sıfırlandı.")
+                -- Oyun HUD sayacı yoksa ve etkileşim tetiklendiyse dahili sayacı sıfırla
+                if select(1, State.EvidenceCounter.GetGuiCount()) == nil then
+                    State.EvidenceCounter.Reset()
+                end
+                safeUpdateUIStatus("Tekne teslimatı tetiklendi.")
                 return true
             else
-                updateUIStatus("Tekneye gelindi ama teslimat butonu/bölgesi bulunamadı.")
+                safeUpdateUIStatus("Tekneye gelindi ama aktif teslimat noktası bulunamadı.")
                 return false
             end
         end)
@@ -1982,1117 +2050,32 @@ do
         isDepositing = false
         if not ok then
             warn("[BoatEngine] Hata:", result)
-            updateUIStatus("Tekne teslimat hatası: " .. tostring(result))
+            safeUpdateUIStatus("Tekne teslimat hatası: " .. tostring(result))
             return false
         end
         return result
     end
 
-    -- Arka planda düşük maliyetli tekne izleyici (tekneye binince / sürünce anında yakalar)
+    -- Arka planda oturuma bağlı düşük maliyetli tekne izleyici (ScreenGui nil olsa da çalışır)
     task.spawn(function()
-        task.wait(0.8)
-        pcall(function() State.BoatEngine.ScanBoat(true) end)
-        while State.BoatWatcherActive and ScreenGui and ScreenGui.Parent do
+        task.wait(0.6)
+        pcall(function() State.BoatEngine.VerifyBoat(true) end)
+        while State.BoatWatcherActive and State.SessionToken == CURRENT_SESSION_TOKEN do
+            if ScreenGui ~= nil and not ScreenGui.Parent then
+                break
+            end
             pcall(function()
                 if not isDepositing and not State.CooldownRefreshing then
                     State.BoatEngine.ScanBoat(false)
                 end
             end)
-            task.wait(1.5)
+            task.wait(2.0)
         end
     end)
-end
-
--- ==========================================
--- ÖĞRENEN COOLDOWN TAZELE MOTORU (V5)
--- (Kabin Sınır Kilidi + Overshoot Öğrenme + Kara Liste)
--- ==========================================
-State.CooldownRefreshing = false
-State.CooldownToken = State.CooldownToken or 0
-State.CooldownThread = nil
-State.CooldownMemory = State.CooldownMemory or {
-    DormsDoorCF = nil,
-    DormsEntryDir = nil,
-}
-
--- Oturum boyunca kalıcı öğrenme hafızası
-genv.SGX_CooldownAI = genv.SGX_CooldownAI or {
-    DormsEntryDepth = 4.0,          -- Kapıdan kabin içine giriş mesafesi (overshoot olunca kısalır)
-    PanelStandoff = 2.6,            -- Panelden kabin merkezine doğru geri durma payı
-    LobbyExitDistance = 8.5,        -- Lobby kapısından dışarı çıkış mesafesi
-    BackExitDistance = 8.5,         -- Dönüş kapısından dışarı çıkış mesafesi
-    ProvenLobbyStandOffset = nil,   -- DormsDoor'a göre kanıtlanmış güvenli Lobby duruşu
-    ProvenFacilityStandOffset = nil,-- LobbyCabin'e göre kanıtlanmış güvenli Facility duruşu
-    BadProbePositions = {},         -- Kabin dışına çıkaran / başarısız probe noktaları
-    SuccessCount = 0,
-    OvershootCorrections = 0,
-}
-State.CooldownAI = genv.SGX_CooldownAI
-State.CooldownEngine = State.CooldownEngine or {}
-
-do
-    local WorkspaceLocal = Workspace or game:GetService("Workspace")
-    local PlayersService = game:GetService("Players")
-
-    local activeTempConns = {}
-    local lastBtnClickAt = 0
-
-    local CD_CONFIG = {
-        DoorOpenKeywords = { "open door", "open" },
-        DoorRejectKeywords = { "close door", "close" },
-        LobbyKeywords = { "lobby" },
-        FacilityKeywords = { "facility" },
-        DoorProbeKeywords = { "door", "button", "panel", "elevator", "lift", "switch", "keypad", "dorms", "station" },
-        PanelProbeKeywords = { "lobby", "facility", "button", "panel", "console", "screen", "keypad", "switch" },
-        MapElevatorKeywords = { "elevator", "lift" },
-        MapDormsKeywords = { "dorm", "dorms", "station" },
-
-        PromptDetectRadius = 15,
-        DoorProbeRadius = 16,
-        CabinProbeRadius = 8.0,      -- Asansör dışına taşmayı engeller
-        MaxCabinRadius = 5.4,        -- Kabin merkezinden izin verilen maksimum sapma
-        ApproachOffset = Vector3.new(0, 0.8, 0),
-        PromptAppearTimeout = 2.4,
-        ProbeWaitPerPoint = 0.55,
-        DoorOpenWait = 1.35,
-        ElevatorRideMaxWait = 5.5,
-        ElevatorPostMoveDoorWait = 1.4,
-        ElevatorStaticDoorWait = 2.6,
-        LobbyWaitSeconds = 1.0,
-        ReturnWaitSeconds = 1.0,
-    }
-
-    local function clearTempConns()
-        for i = #activeTempConns, 1, -1 do
-            pcall(function() activeTempConns[i]:Disconnect() end)
-            activeTempConns[i] = nil
-        end
-    end
-
-    local function trackTempConn(conn)
-        if conn then table.insert(activeTempConns, conn) end
-        return conn
-    end
-
-    local function setCooldownButtonUI(running)
-        if not UI.CooldownBtn or not UI.CooldownBtn.Parent then return end
-        if running then
-            UI.CooldownBtn.Text = "Cooldown Durdur"
-            UI.CooldownBtn.BackgroundColor3 = Color3.fromRGB(205, 55, 75)
-        else
-            UI.CooldownBtn.Text = "Cooldown Tazele"
-            UI.CooldownBtn.BackgroundColor3 = Color3.fromRGB(130, 75, 195)
-        end
-    end
-
-    local function isTokenAlive(token)
-        return State.CooldownRefreshing == true and State.CooldownToken == token
-    end
-
-    local function waitInterruptible(seconds, token)
-        local deadline = os.clock() + seconds
-        while os.clock() < deadline do
-            if not isTokenAlive(token) then return false end
-            task.wait(0.05)
-        end
-        return isTokenAlive(token)
-    end
-
-    local function flatDir(vec, fallback)
-        local f = Vector3.new(vec.X, 0, vec.Z)
-        if f.Magnitude > 0.01 then return f.Unit end
-        if fallback then
-            local fb = Vector3.new(fallback.X, 0, fallback.Z)
-            if fb.Magnitude > 0.01 then return fb.Unit end
-        end
-        return Vector3.new(0, 0, -1)
-    end
-
-    local function getPromptTextLower(inst)
-        if inst:IsA("ProximityPrompt") then
-            return string.lower((inst.ActionText or "") .. " " .. (inst.ObjectText or "") .. " " .. (inst.Name or ""))
-        end
-        return string.lower(inst.Name or "")
-    end
-
-    local function textHasAny(lowerText, keywords)
-        if not keywords or #keywords == 0 then return false end
-        for _, kw in ipairs(keywords) do
-            if string.find(lowerText, kw, 1, true) then return true end
-        end
-        return false
-    end
-
-    local function isInteractableEnabled(inst)
-        if not inst or not inst.Parent then return false end
-        if inst:IsA("ProximityPrompt") then
-            return inst.Enabled == true
-        elseif inst:IsA("ClickDetector") then
-            return inst.MaxActivationDistance > 0
-        end
-        return false
-    end
-
-    local function isBadLearnedPoint(pos)
-        for _, bad in ipairs(State.CooldownAI.BadProbePositions) do
-            if (bad - pos).Magnitude < 3.2 then
-                return true
-            end
-        end
-        return false
-    end
-
-    local function markBadPoint(pos, isOvershoot)
-        if pos and not isBadLearnedPoint(pos) then
-            table.insert(State.CooldownAI.BadProbePositions, pos)
-            if #State.CooldownAI.BadProbePositions > 40 then
-                table.remove(State.CooldownAI.BadProbePositions, 1)
-            end
-        end
-        if isOvershoot then
-            State.CooldownAI.OvershootCorrections = (State.CooldownAI.OvershootCorrections or 0) + 1
-            State.CooldownAI.DormsEntryDepth = math.max(2.6, (State.CooldownAI.DormsEntryDepth or 4.0) - 0.6)
-            State.CooldownAI.PanelStandoff = math.min(4.0, (State.CooldownAI.PanelStandoff or 2.6) + 0.4)
-        end
-    end
-
-    -- Yatay duvar mesafesini ölçer (kabinin arka duvarından veya kapısından taşmayı önler)
-    local function measureWallClearance(originPos, dir, maxDist)
-        local character = State.Shared.GetCharParts()
-        local rayParams = RaycastParams.new()
-        rayParams.FilterType = Enum.RaycastFilterType.Exclude
-        rayParams.FilterDescendantsInstances = character and { character } or {}
-
-        local hit = WorkspaceLocal:Raycast(originPos + Vector3.new(0, 0.6, 0), flatDir(dir) * maxDist, rayParams)
-        if hit then
-            return hit.Distance, hit.Instance
-        end
-        return maxDist, nil
-    end
-
-    -- Hedef noktayı kabin sınırları ve duvarlar içinde güvenle kırpar
-    local function clampInsideCabin(targetPos, cabinCenter, maxRadius, standoffFromTarget)
-        if not cabinCenter then return targetPos end
-
-        local flatOffset = Vector3.new(targetPos.X - cabinCenter.X, 0, targetPos.Z - cabinCenter.Z)
-        local dist = flatOffset.Magnitude
-        if dist < 0.1 then
-            return Vector3.new(cabinCenter.X, cabinCenter.Y, cabinCenter.Z)
-        end
-
-        local dir = flatOffset.Unit
-        local desiredDist = math.max(0, dist - (standoffFromTarget or 0))
-        desiredDist = math.min(desiredDist, maxRadius or CD_CONFIG.MaxCabinRadius)
-
-        -- Kabin merkezinden hedefe giderken duvar varsa duvarın 1.8 stud önünde dur
-        local clearDist = measureWallClearance(cabinCenter, dir, desiredDist + 1.8)
-        local safeDist = math.min(desiredDist, math.max(0, clearDist - 1.8))
-
-        return Vector3.new(
-            cabinCenter.X + dir.X * safeDist,
-            cabinCenter.Y,
-            cabinCenter.Z + dir.Z * safeDist
-        )
-    end
-
-    local function cdMoveTo(targetCF, offsetVec, token, cabinFenceCenter)
-        if not targetCF or not isTokenAlive(token) then return false end
-
-        local moveCF = targetCF
-        if cabinFenceCenter then
-            local clampedPos = clampInsideCabin(targetCF.Position, cabinFenceCenter, CD_CONFIG.MaxCabinRadius, 0)
-            moveCF = CFrame.new(clampedPos)
-        end
-
-        local ok = State.Shared.MoveTo(moveCF, offsetVec or CD_CONFIG.ApproachOffset, function()
-            return isTokenAlive(token)
-        end)
-
-        -- Hareket sonrası dışarı savrulma kontrolü (AI kendini düzeltir)
-        if ok and cabinFenceCenter then
-            local _, rp = State.Shared.GetCharParts()
-            if rp then
-                local flatDist = Vector2.new(rp.Position.X - cabinFenceCenter.X, rp.Position.Z - cabinFenceCenter.Z).Magnitude
-                if flatDist > (CD_CONFIG.MaxCabinRadius + 1.2) then
-                    markBadPoint(targetCF.Position, true)
-                    updateUIStatus("AI: Kabin dışına taşma önlendi, merkeze çekiliyor...")
-                    State.Shared.MoveTo(CFrame.new(cabinFenceCenter), CD_CONFIG.ApproachOffset, function()
-                        return isTokenAlive(token)
-                    end)
-                end
-            end
-        end
-
-        return ok
-    end
-
-    local function getNearbyPartsSafe(centerPos, radius)
-        local character = State.Shared.GetCharParts()
-        local overlapParams = OverlapParams.new()
-        overlapParams.FilterType = Enum.RaycastFilterType.Exclude
-        overlapParams.FilterDescendantsInstances = character and { character } or {}
-
-        local ok, parts = pcall(function()
-            return WorkspaceLocal:GetPartBoundsInRadius(centerPos, radius, overlapParams)
-        end)
-        return (ok and parts) and parts or {}
-    end
-
-    local function findActivePromptNear(centerPos, radius, includeKeywords, excludeKeywords)
-        local checked = {}
-        local inspectedModels = {}
-        local best = nil
-        local bestDist = math.huge
-
-        local function inspectInteractive(inst)
-            if not inst or checked[inst] or not inst.Parent then return end
-            checked[inst] = true
-            if not (inst:IsA("ProximityPrompt") or inst:IsA("ClickDetector")) then return end
-            if not isInteractableEnabled(inst) then return end
-            if State.Shared.IsPlayerDescendant(inst) then return end
-
-            local lowerTxt = getPromptTextLower(inst)
-            if excludeKeywords and textHasAny(lowerTxt, excludeKeywords) then return end
-            if not textHasAny(lowerTxt, includeKeywords) then return end
-
-            local parent = inst.Parent
-            if parent:IsA("Attachment") and parent.Parent then parent = parent.Parent end
-            local cf = State.Shared.GetTargetCFrame(inst, false) or State.Shared.GetTargetCFrame(parent, true)
-            if not cf then return end
-
-            local dist = (cf.Position - centerPos).Magnitude
-            if dist <= radius and dist < bestDist then
-                bestDist = dist
-                best = {
-                    Interact = inst,
-                    Anchor = parent,
-                    CFrame = cf,
-                    Distance = dist,
-                    Text = lowerTxt,
-                }
-            end
-        end
-
-        local nearbyParts = getNearbyPartsSafe(centerPos, radius)
-        for _, part in ipairs(nearbyParts) do
-            if part and part.Parent and not State.Shared.IsPlayerDescendant(part) then
-                for _, child in ipairs(part:GetChildren()) do
-                    if child:IsA("ProximityPrompt") or child:IsA("ClickDetector") then
-                        inspectInteractive(child)
-                    elseif child:IsA("Attachment") then
-                        for _, sub in ipairs(child:GetChildren()) do
-                            if sub:IsA("ProximityPrompt") or sub:IsA("ClickDetector") then
-                                inspectInteractive(sub)
-                            end
-                        end
-                    end
-                end
-
-                local model = part:FindFirstAncestorOfClass("Model")
-                if model and model ~= WorkspaceLocal and not inspectedModels[model] then
-                    inspectedModels[model] = true
-                    local ok, extSize = pcall(function() return model:GetExtentsSize() end)
-                    if ok and extSize and extSize.Magnitude <= 32 then
-                        for _, desc in ipairs(model:GetDescendants()) do
-                            if desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector") then
-                                inspectInteractive(desc)
-                            end
-                        end
-                    end
-                end
-            end
-        end
-
-        if State.AI and State.AI.InteractiveRegistry then
-            for inst in pairs(State.AI.InteractiveRegistry) do
-                if inst and inst.Parent then inspectInteractive(inst) end
-            end
-        end
-
-        return best
-    end
-
-    local function waitForPromptToAppear(includeKeywords, excludeKeywords, timeoutSec, token, searchRadius)
-        local _, rootPart = State.Shared.GetCharParts()
-        if not rootPart or not isTokenAlive(token) then return nil end
-        local rad = searchRadius or CD_CONFIG.PromptDetectRadius
-
-        local instantHit = findActivePromptNear(rootPart.Position, rad, includeKeywords, excludeKeywords)
-        if instantHit then return instantHit end
-
-        local newlyAdded = nil
-        local conn = trackTempConn(WorkspaceLocal.DescendantAdded:Connect(function(desc)
-            if newlyAdded or not isTokenAlive(token) then return end
-            if not (desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector")) then return end
-            task.defer(function()
-                if newlyAdded or not isTokenAlive(token) or not desc.Parent or not isInteractableEnabled(desc) then return end
-                local _, rp = State.Shared.GetCharParts()
-                if not rp then return end
-                local lowerTxt = getPromptTextLower(desc)
-                if excludeKeywords and textHasAny(lowerTxt, excludeKeywords) then return end
-                if not textHasAny(lowerTxt, includeKeywords) then return end
-                local cf = State.Shared.GetTargetCFrame(desc, false)
-                if cf and (cf.Position - rp.Position).Magnitude <= rad then
-                    newlyAdded = {
-                        Interact = desc,
-                        Anchor = desc.Parent,
-                        CFrame = cf,
-                        Distance = (cf.Position - rp.Position).Magnitude,
-                        Text = lowerTxt,
-                    }
-                end
-            end)
-        end))
-
-        local deadline = os.clock() + timeoutSec
-        local found = nil
-        while os.clock() < deadline do
-            if not isTokenAlive(token) then break end
-            if newlyAdded and newlyAdded.Interact and newlyAdded.Interact.Parent then
-                found = newlyAdded
-                break
-            end
-            local _, rp = State.Shared.GetCharParts()
-            if not rp then break end
-
-            found = findActivePromptNear(rp.Position, rad, includeKeywords, excludeKeywords)
-            if found then break end
-            task.wait(0.06)
-        end
-
-        pcall(function() conn:Disconnect() end)
-        return found
-    end
-
-    local function collectProbePoints(centerPos, radius, nameKeywords, cabinFenceCenter)
-        local nearbyParts = getNearbyPartsSafe(centerPos, radius)
-        local points = {}
-
-        local function tryPush(pos, priority)
-            if isBadLearnedPoint(pos) then return end
-            local safePos = pos
-            if cabinFenceCenter then
-                -- Kabin içindeki panelin dibine değil, kabin merkezine doğru standoff mesafesinde dur
-                safePos = clampInsideCabin(pos, cabinFenceCenter, CD_CONFIG.MaxCabinRadius, State.CooldownAI.PanelStandoff)
-                if isBadLearnedPoint(safePos) then return end
-            end
-
-            for _, existing in ipairs(points) do
-                if (existing.Pos - safePos).Magnitude < 3.0 then
-                    if priority > existing.Priority then
-                        existing.Priority = priority
-                        existing.Pos = safePos
-                    end
-                    return
-                end
-            end
-            table.insert(points, {
-                Pos = safePos,
-                RawPos = pos,
-                Priority = priority,
-                Dist = (safePos - centerPos).Magnitude,
-            })
-        end
-
-        for _, part in ipairs(nearbyParts) do
-            if part and part.Parent and not State.Shared.IsPlayerDescendant(part) then
-                local sizeMag = part.Size.Magnitude
-                if sizeMag <= 16 then
-                    local combined = string.lower(part.Name) .. " " .. (part.Parent and string.lower(part.Parent.Name) or "")
-                    if textHasAny(combined, nameKeywords) then
-                        tryPush(part.Position, (sizeMag <= 5) and 3 or 2)
-                    elseif sizeMag <= 3.5 and (part:FindFirstChildWhichIsA("ProximityPrompt", true)
-                        or part:FindFirstChildWhichIsA("ClickDetector", true)
-                        or part:FindFirstChildWhichIsA("SurfaceGui", true)) then
-                        tryPush(part.Position, 2)
-                    end
-                end
-            end
-        end
-
-        table.sort(points, function(a, b)
-            if a.Priority ~= b.Priority then return a.Priority > b.Priority end
-            return a.Dist < b.Dist
-        end)
-
-        return points
-    end
-
-    local function findDormsElevatorAnchor(token)
-        if State.CooldownMemory.DormsDoorCF then
-            return State.CooldownMemory.DormsDoorCF
-        end
-
-        local _, rootPart = State.Shared.GetCharParts()
-        local playerPos = rootPart and rootPart.Position or Vector3.new(0, 0, 0)
-        local dormsPositions = {}
-        local elevatorCandidates = {}
-        local descendants = WorkspaceLocal:GetDescendants()
-
-        for i = 1, #descendants do
-            if i % 400 == 0 then
-                if not isTokenAlive(token) then return nil end
-                task.wait()
-            end
-            local obj = descendants[i]
-            if obj and obj.Parent and (obj:IsA("Model") or obj:IsA("BasePart")) then
-                local lowerName = string.lower(obj.Name)
-                if textHasAny(lowerName, CD_CONFIG.MapElevatorKeywords) then
-                    local cf = State.Shared.GetTargetCFrame(obj, false)
-                    if cf then table.insert(elevatorCandidates, cf) end
-                elseif textHasAny(lowerName, CD_CONFIG.MapDormsKeywords) then
-                    local cf = State.Shared.GetTargetCFrame(obj, false)
-                    if cf then table.insert(dormsPositions, cf.Position) end
-                end
-            end
-        end
-
-        if not isTokenAlive(token) then return nil end
-
-        if #elevatorCandidates > 0 then
-            local bestCF, bestMetric = nil, math.huge
-            for _, cf in ipairs(elevatorCandidates) do
-                local metric = (cf.Position - playerPos).Magnitude
-                if #dormsPositions > 0 then
-                    local minDorm = math.huge
-                    for _, dPos in ipairs(dormsPositions) do
-                        local d = (cf.Position - dPos).Magnitude
-                        if d < minDorm then minDorm = d end
-                    end
-                    metric = minDorm
-                end
-                if metric < bestMetric then
-                    bestMetric = metric
-                    bestCF = cf
-                end
-            end
-            if bestCF then return bestCF end
-        end
-
-        if #dormsPositions > 0 then
-            local bestPos, bestDist = dormsPositions[1], (dormsPositions[1] - playerPos).Magnitude
-            for i = 2, #dormsPositions do
-                local d = (dormsPositions[i] - playerPos).Magnitude
-                if d < bestDist then
-                    bestDist = d
-                    bestPos = dormsPositions[i]
-                end
-            end
-            return CFrame.new(bestPos)
-        end
-
-        return nil
-    end
-
-    local function approachAndAcquirePrompt(stepText, includeKeywords, excludeKeywords, preferredCF, probeKeywords, token, cabinFenceCenter)
-        if not isTokenAlive(token) then return nil end
-
-        local detectRad = cabinFenceCenter and 12 or CD_CONFIG.PromptDetectRadius
-        local found = waitForPromptToAppear(includeKeywords, excludeKeywords, 0.45, token, detectRad)
-        if found then return found end
-
-        if preferredCF then
-            updateUIStatus(stepText .. " (konuma geçiliyor...)")
-            if not cdMoveTo(preferredCF, CD_CONFIG.ApproachOffset, token, cabinFenceCenter) then return nil end
-            found = waitForPromptToAppear(includeKeywords, excludeKeywords, CD_CONFIG.PromptAppearTimeout, token, detectRad)
-            if found then return found end
-        end
-
-        local _, rootPart = State.Shared.GetCharParts()
-        if not rootPart or not isTokenAlive(token) then return nil end
-
-        local searchCenter = cabinFenceCenter or (preferredCF and preferredCF.Position) or rootPart.Position
-        local probeRadius = cabinFenceCenter and CD_CONFIG.CabinProbeRadius or CD_CONFIG.DoorProbeRadius
-        local probes = collectProbePoints(searchCenter, probeRadius, probeKeywords, cabinFenceCenter)
-        local maxProbes = math.min(#probes, cabinFenceCenter and 4 or 6)
-
-        for i = 1, maxProbes do
-            if not isTokenAlive(token) then return nil end
-            local probe = probes[i]
-            updateUIStatus(string.format("%s (kabin noktası %d/%d)", stepText, i, maxProbes))
-            if not cdMoveTo(CFrame.new(probe.Pos), CD_CONFIG.ApproachOffset, token, cabinFenceCenter) then return nil end
-
-            found = waitForPromptToAppear(includeKeywords, excludeKeywords, CD_CONFIG.ProbeWaitPerPoint, token, detectRad)
-            if found then return found end
-
-            -- Bu noktada etkileşim çıkmadıysa AI aynı boş noktayı tekrar denemez
-            markBadPoint(probe.Pos, false)
-        end
-
-        return nil
-    end
-
-    local function triggerElevatorInteract(entry, token, cabinFenceCenter)
-        if not entry or not entry.Interact or not entry.Interact.Parent or not isTokenAlive(token) then
-            return false
-        end
-
-        local _, rootPart = State.Shared.GetCharParts()
-        if not rootPart then return false end
-
-        local interact = entry.Interact
-        local cf = State.Shared.GetTargetCFrame(interact, false) or entry.CFrame
-
-        -- Panele sıfır girmek yerine güvenli mesafede (standoff) ve kabin içinde kal
-        if cf then
-            local maxComfortableDist = cabinFenceCenter and 7.2 or 5.2
-            if (rootPart.Position - cf.Position).Magnitude > maxComfortableDist then
-                local standPos = cf.Position
-                if cabinFenceCenter then
-                    standPos = clampInsideCabin(cf.Position, cabinFenceCenter, CD_CONFIG.MaxCabinRadius, State.CooldownAI.PanelStandoff)
-                else
-                    local backDir = flatDir(rootPart.Position - cf.Position)
-                    standPos = cf.Position + (backDir * 2.4)
-                end
-                if not cdMoveTo(CFrame.new(standPos), CD_CONFIG.ApproachOffset, token, cabinFenceCenter) then
-                    return false
-                end
-                if not waitInterruptible(0.15, token) then return false end
-            end
-        end
-
-        if interact:IsA("ProximityPrompt") then
-            local origLOS, origMaxDist
-            pcall(function()
-                origLOS = interact.RequiresLineOfSight
-                origMaxDist = interact.MaxActivationDistance
-                interact.RequiresLineOfSight = false
-                interact.MaxActivationDistance = math.max(origMaxDist, 16)
-            end)
-
-            local triggered = false
-            local localConns = {}
-            pcall(function()
-                local lp = LocalPlayer or PlayersService.LocalPlayer
-                table.insert(localConns, trackTempConn(interact.Triggered:Connect(function(plr)
-                    if not lp or plr == lp then triggered = true end
-                end)))
-                table.insert(localConns, trackTempConn(interact:GetPropertyChangedSignal("Enabled"):Connect(function()
-                    if not interact.Enabled then triggered = true end
-                end)))
-                table.insert(localConns, trackTempConn(interact.AncestryChanged:Connect(function(_, newParent)
-                    if not newParent then triggered = true end
-                end)))
-            end)
-
-            local holdDur = interact.HoldDuration or 0
-            if typeof(fireproximityprompt) == "function" then
-                pcall(fireproximityprompt, interact)
-                waitInterruptible(0.25, token)
-            end
-
-            if not triggered and interact.Parent and interact.Enabled and isTokenAlive(token) then
-                pcall(function() interact:InputHoldBegin() end)
-                waitInterruptible(math.max(holdDur + 0.18, 0.2), token)
-                pcall(function() interact:InputHoldEnd() end)
-                waitInterruptible(0.2, token)
-            end
-
-            for _, c in ipairs(localConns) do pcall(function() c:Disconnect() end) end
-            pcall(function()
-                if interact and interact.Parent and origLOS ~= nil then
-                    interact.RequiresLineOfSight = origLOS
-                    interact.MaxActivationDistance = origMaxDist
-                end
-            end)
-            return true
-        elseif interact:IsA("ClickDetector") then
-            if typeof(fireclickdetector) == "function" then
-                pcall(fireclickdetector, interact)
-            end
-            waitInterruptible(0.25, token)
-            return true
-        end
-
-        return false
-    end
-
-    local function findOpenDoorwayDirection(originPos, preferredDir)
-        local dirs = {
-            Vector3.new(0, 0, -1),
-            Vector3.new(0, 0, 1),
-            Vector3.new(1, 0, 0),
-            Vector3.new(-1, 0, 0),
-            Vector3.new(0.707, 0, -0.707),
-            Vector3.new(-0.707, 0, -0.707),
-            Vector3.new(0.707, 0, 0.707),
-            Vector3.new(-0.707, 0, 0.707),
-        }
-
-        if preferredDir then
-            local pref = flatDir(preferredDir)
-            local prefClear = measureWallClearance(originPos, pref, 22)
-            if prefClear >= 9 then return pref end
-        end
-
-        local bestDir = preferredDir and flatDir(preferredDir) or Vector3.new(0, 0, -1)
-        local bestClear = -1
-        for _, d in ipairs(dirs) do
-            local clearDist = measureWallClearance(originPos, d, 22)
-            if clearDist > bestClear then
-                bestClear = clearDist
-                bestDir = d
-            end
-        end
-        return bestDir
-    end
-
-    local function stepForwardSmooth(direction, distance, token)
-        local _, rootPart, humanoid = State.Shared.GetCharParts()
-        if not rootPart or not isTokenAlive(token) then return nil end
-
-        local dir = flatDir(direction, rootPart.CFrame.LookVector)
-        local clearDist = measureWallClearance(rootPart.Position, dir, distance + 1.5)
-        local safeDist = math.min(distance, math.max(3.5, clearDist - 1.5))
-
-        local startPos = rootPart.Position
-        local goalPos = startPos + (dir * safeDist)
-
-        State.IsMovingOrInteracting = false
-        pcall(restoreCharacterCollision)
-
-        if humanoid and humanoid.Health > 0 then
-            humanoid:MoveTo(goalPos)
-            local deadline = os.clock() + 2.2
-            while os.clock() < deadline do
-                if not isTokenAlive(token) then
-                    pcall(function() humanoid:MoveTo(rootPart.Position) end)
-                    return nil
-                end
-                if not rootPart.Parent or humanoid.Health <= 0 then break end
-                local flatRem = Vector2.new(goalPos.X - rootPart.Position.X, goalPos.Z - rootPart.Position.Z).Magnitude
-                if flatRem <= 2.0 then break end
-                task.wait(0.06)
-            end
-        end
-
-        if isTokenAlive(token) and rootPart.Parent then
-            local moved = (rootPart.Position - startPos).Magnitude
-            if moved < (safeDist * 0.45) then
-                cdMoveTo(CFrame.new(goalPos), Vector3.new(0, 0.8, 0), token, nil)
-            end
-            return rootPart.Position
-        end
-        return nil
-    end
-
-    local function waitForElevatorRideAndAutoOpen(startPos, token)
-        local deadline = os.clock() + CD_CONFIG.ElevatorRideMaxWait
-        local teleported = false
-
-        while os.clock() < deadline do
-            if not isTokenAlive(token) then return false, false end
-            local _, rootPart = State.Shared.GetCharParts()
-            if not rootPart then return false, false end
-
-            if (rootPart.Position - startPos).Magnitude > 10 then
-                teleported = true
-                break
-            end
-            task.wait(0.08)
-        end
-
-        if teleported then
-            local stableSince = os.clock()
-            local _, rp = State.Shared.GetCharParts()
-            local lastPos = rp and rp.Position or startPos
-            while (os.clock() - stableSince) < 0.45 do
-                if not isTokenAlive(token) then return false, true end
-                local _, curRp = State.Shared.GetCharParts()
-                if not curRp then return false, true end
-                if (curRp.Position - lastPos).Magnitude > 0.35 then
-                    stableSince = os.clock()
-                    lastPos = curRp.Position
-                end
-                task.wait(0.06)
-            end
-            local alive = waitInterruptible(CD_CONFIG.ElevatorPostMoveDoorWait, token)
-            return alive, true
-        end
-
-        local alive = waitInterruptible(CD_CONFIG.ElevatorStaticDoorWait, token)
-        return alive, false
-    end
-
-    function State.CooldownEngine.SaveCurrentElevatorPoint()
-        local _, rootPart = State.Shared.GetCharParts()
-        if not rootPart then
-            updateUIStatus("Karakter hazır değil, asansör kaydedilemedi.")
-            return false
-        end
-
-        State.CooldownMemory.DormsDoorCF = rootPart.CFrame
-        State.CooldownMemory.DormsEntryDir = flatDir(rootPart.CFrame.LookVector)
-        -- Yeni konum kaydedilince eski ofset ve kara listeyi temizle
-        State.CooldownAI.ProvenLobbyStandOffset = nil
-        State.CooldownAI.ProvenFacilityStandOffset = nil
-        table.clear(State.CooldownAI.BadProbePositions)
-        State.CooldownAI.DormsEntryDepth = 4.0
-        updateUIStatus("Dorms asansör kapısı kaydedildi (AI hafızası sıfırlandı)!")
-        return true
-    end
-
-    function State.CooldownEngine.Stop(reasonText)
-        State.CooldownToken = (State.CooldownToken or 0) + 1
-        State.CooldownRefreshing = false
-        State.IsMovingOrInteracting = false
-        setCooldownButtonUI(false)
-
-        if reasonText then updateUIStatus(reasonText) end
-
-        if State.ActiveTween then
-            pcall(function() State.ActiveTween:Cancel() end)
-            State.ActiveTween = nil
-        end
-        clearTempConns()
-
-        local _, rootPart, humanoid = State.Shared.GetCharParts()
-        if humanoid and rootPart and rootPart.Parent then
-            pcall(function() humanoid:MoveTo(rootPart.Position) end)
-        end
-        pcall(restoreCharacterCollision)
-
-        local threadToCancel = State.CooldownThread
-        State.CooldownThread = nil
-        if threadToCancel and threadToCancel ~= coroutine.running() then
-            pcall(task.cancel, threadToCancel)
-        end
-    end
-
-    function State.CooldownEngine.Start()
-        local now = os.clock()
-        if (now - lastBtnClickAt) < 0.25 then return end
-        lastBtnClickAt = now
-
-        if State.CooldownRefreshing then
-            State.CooldownEngine.Stop("Cooldown tazeleme durduruldu.")
-            return
-        end
-
-        if genv.AutoDetective then
-            genv.AutoDetective = false
-            if UI.ToggleBtn and UI.ToggleBtn.Parent then
-                UI.ToggleBtn.Text = "BÖLGE DEVRİYESİ VE TOPLAMAYI BAŞLAT"
-                UI.ToggleBtn.BackgroundColor3 = Color3.fromRGB(46, 170, 95)
-            end
-        end
-
-        State.CooldownToken = (State.CooldownToken or 0) + 1
-        local myToken = State.CooldownToken
-        State.CooldownRefreshing = true
-        setCooldownButtonUI(true)
-        updateUIStatus("Cooldown [1/6]: Başlatılıyor...")
-
-        State.CooldownThread = task.spawn(function()
-            local ok, err = pcall(function()
-                local _, rootPart = State.Shared.GetCharParts()
-                if not rootPart then
-                    State.CooldownEngine.Stop("Karakter bulunamadı, işlem iptal edildi.")
-                    return
-                end
-
-                -- 1) DORMS KAPISINA YAKLAŞ -> OPEN DOOR
-                updateUIStatus("Cooldown [1/6]: Dorms asansörü aranıyor...")
-                local dormsAnchor = findDormsElevatorAnchor(myToken)
-                if not isTokenAlive(myToken) then return end
-
-                if dormsAnchor and (rootPart.Position - dormsAnchor.Position).Magnitude > 18 then
-                    updateUIStatus("Cooldown [1/6]: Dorms kapısına gidiliyor...")
-                    if not cdMoveTo(dormsAnchor, CD_CONFIG.ApproachOffset, myToken, nil) then return end
-                    if not waitInterruptible(0.2, myToken) then return end
-                end
-
-                local dormsDoorPrompt = approachAndAcquirePrompt(
-                    "Cooldown [1/6]: Open Door aranıyor",
-                    CD_CONFIG.DoorOpenKeywords,
-                    CD_CONFIG.DoorRejectKeywords,
-                    dormsAnchor,
-                    CD_CONFIG.DoorProbeKeywords,
-                    myToken,
-                    nil
-                )
-                if not isTokenAlive(myToken) then return end
-
-                local dormsDoorPos = nil
-                if dormsDoorPrompt then
-                    dormsDoorPos = dormsDoorPrompt.CFrame.Position
-                    State.CooldownMemory.DormsDoorCF = dormsDoorPrompt.CFrame
-                    updateUIStatus("Cooldown [1/6]: Open Door tetikleniyor...")
-                    triggerElevatorInteract(dormsDoorPrompt, myToken, nil)
-                    if not waitInterruptible(CD_CONFIG.DoorOpenWait, myToken) then return end
-                else
-                    local alreadyLobby = waitForPromptToAppear(CD_CONFIG.LobbyKeywords, nil, 0.5, myToken, 12)
-                    if not alreadyLobby then
-                        State.CooldownEngine.Stop("Open Door bulunamadı! Kapıda 'Asansör Kaydet'e basın.")
-                        return
-                    end
-                    dormsDoorPos = rootPart.Position
-                end
-
-                -- 2) ASANSÖR İÇİNE DENGELİ GİRİŞ -> LOBBY ETKİLEŞİMİ (KABİN KİLİTLİ)
-                updateUIStatus("Cooldown [2/6]: Kabin içine dengeli giriliyor...")
-                local _, rp2 = State.Shared.GetCharParts()
-                if not rp2 or not isTokenAlive(myToken) then return end
-
-                local entryDir = State.CooldownMemory.DormsEntryDir or flatDir(rp2.CFrame.LookVector)
-                local cabinTargetPos
-                if State.CooldownAI.ProvenLobbyStandOffset and dormsDoorPos then
-                    cabinTargetPos = dormsDoorPos + State.CooldownAI.ProvenLobbyStandOffset
-                else
-                    -- Duvar mesafesini ölç, arka duvardan/dışarıdan taşmadan kabin merkezine otur
-                    local doorOrigin = dormsDoorPos or rp2.Position
-                    local wallDist = measureWallClearance(doorOrigin, entryDir, 12)
-                    local safeDepth = math.min(State.CooldownAI.DormsEntryDepth or 4.0, math.max(2.6, wallDist - 2.4))
-                    cabinTargetPos = doorOrigin + (entryDir * safeDepth)
-                end
-
-                if not cdMoveTo(CFrame.new(cabinTargetPos), CD_CONFIG.ApproachOffset, myToken, nil) then return end
-                if not waitInterruptible(0.2, myToken) then return end
-
-                local _, rpInDormsCabin = State.Shared.GetCharParts()
-                local dormsCabinCenter = rpInDormsCabin and rpInDormsCabin.Position or cabinTargetPos
-
-                local lobbyPrompt = approachAndAcquirePrompt(
-                    "Cooldown [2/6]: Lobby paneli aranıyor",
-                    CD_CONFIG.LobbyKeywords,
-                    nil,
-                    nil,
-                    CD_CONFIG.PanelProbeKeywords,
-                    myToken,
-                    dormsCabinCenter -- Kabin sınır kilidi aktif!
-                )
-                if not isTokenAlive(myToken) then return end
-
-                if not lobbyPrompt then
-                    -- Bulunamadıysa giriş derinliğini bir tık kıs ki sonraki denemede taşmasın
-                    markBadPoint(dormsCabinCenter, true)
-                    State.CooldownEngine.Stop("Kabin içinde 'Lobby' bulunamadı (AI derinliği kıstı).")
-                    return
-                end
-
-                local _, rpBeforeLobby = State.Shared.GetCharParts()
-                local preLobbyPos = rpBeforeLobby and rpBeforeLobby.Position or dormsCabinCenter
-
-                updateUIStatus("Cooldown [2/6]: Lobby seçildi, geçiş bekleniyor...")
-                triggerElevatorInteract(lobbyPrompt, myToken, dormsCabinCenter)
-                local alive1, moved1 = waitForElevatorRideAndAutoOpen(preLobbyPos, myToken)
-                if not alive1 then return end
-
-                -- Başarılı Lobby duruşunu AI hafızasına kaydet
-                if dormsDoorPos and preLobbyPos then
-                    if moved1 then
-                        State.CooldownAI.ProvenLobbyStandOffset = preLobbyPos - dormsDoorPos
-                    end
-                end
-
-                -- 3) LOBBY TARAFINDA KONTROLLÜ İLERİ GİT & 1 SANİYE BEKLE
-                local _, rpLobbyInside = State.Shared.GetCharParts()
-                if not rpLobbyInside or not isTokenAlive(myToken) then return end
-                local lobbyCabinPos = rpLobbyInside.Position
-                local lobbyExitDir = findOpenDoorwayDirection(lobbyCabinPos, nil)
-
-                updateUIStatus("Cooldown [3/6]: Lobby'de ileri gidiliyor...")
-                local lobbyOutsidePos = stepForwardSmooth(lobbyExitDir, State.CooldownAI.LobbyExitDistance or 8.5, myToken)
-                if not isTokenAlive(myToken) then return end
-
-                updateUIStatus("Cooldown [3/6]: 1 saniye bekleniyor...")
-                if not waitInterruptible(CD_CONFIG.LobbyWaitSeconds, myToken) then return end
-
-                -- 4) GERİ GEL -> OPEN DOOR
-                updateUIStatus("Cooldown [4/6]: Kapıya geri dönülüyor...")
-                local dirToOutside = lobbyOutsidePos and flatDir(lobbyOutsidePos - lobbyCabinPos, lobbyExitDir) or lobbyExitDir
-                local returnDoorPos = lobbyCabinPos + (dirToOutside * 3.8)
-
-                local lobbyReturnDoorPrompt = approachAndAcquirePrompt(
-                    "Cooldown [4/6]: Dönüş Open Door aranıyor",
-                    CD_CONFIG.DoorOpenKeywords,
-                    CD_CONFIG.DoorRejectKeywords,
-                    CFrame.new(returnDoorPos),
-                    CD_CONFIG.DoorProbeKeywords,
-                    myToken,
-                    nil
-                )
-                if not isTokenAlive(myToken) then return end
-
-                if lobbyReturnDoorPrompt then
-                    updateUIStatus("Cooldown [4/6]: Geri dönüş kapısı açılıyor...")
-                    triggerElevatorInteract(lobbyReturnDoorPrompt, myToken, nil)
-                    if not waitInterruptible(CD_CONFIG.DoorOpenWait, myToken) then return end
-                end
-
-                -- 5) ASANSÖR İÇİNE DENGELİ GİRİŞ -> FACILITY ETKİLEŞİMİ (KABİN KİLİTLİ)
-                updateUIStatus("Cooldown [5/6]: Kabin merkezine giriliyor (Facility)...")
-                local targetFacilityStand = State.CooldownAI.ProvenFacilityStandOffset
-                    and (lobbyCabinPos + State.CooldownAI.ProvenFacilityStandOffset)
-                    or lobbyCabinPos
-
-                if not cdMoveTo(CFrame.new(targetFacilityStand), CD_CONFIG.ApproachOffset, myToken, lobbyCabinPos) then return end
-                if not waitInterruptible(0.2, myToken) then return end
-
-                local facilityPrompt = approachAndAcquirePrompt(
-                    "Cooldown [5/6]: Facility paneli aranıyor",
-                    CD_CONFIG.FacilityKeywords,
-                    nil,
-                    nil,
-                    CD_CONFIG.PanelProbeKeywords,
-                    myToken,
-                    lobbyCabinPos -- Kabin sınır kilidi aktif!
-                )
-                if not isTokenAlive(myToken) then return end
-
-                if not facilityPrompt then
-                    markBadPoint(targetFacilityStand, true)
-                    State.CooldownEngine.Stop("Kabin içinde 'Facility' bulunamadı (AI payı ayarladı).")
-                    return
-                end
-
-                local _, rpBeforeFacility = State.Shared.GetCharParts()
-                local preFacilityPos = rpBeforeFacility and rpBeforeFacility.Position or lobbyCabinPos
-
-                updateUIStatus("Cooldown [5/6]: Facility seçildi, dönüş bekleniyor...")
-                triggerElevatorInteract(facilityPrompt, myToken, lobbyCabinPos)
-                local alive2, moved2 = waitForElevatorRideAndAutoOpen(preFacilityPos, myToken)
-                if not alive2 then return end
-
-                if moved2 and preFacilityPos then
-                    State.CooldownAI.ProvenFacilityStandOffset = preFacilityPos - lobbyCabinPos
-                    State.CooldownAI.SuccessCount = (State.CooldownAI.SuccessCount or 0) + 1
-                end
-
-                -- 6) ESKİ KONUMDA İLERİ GİT, BEKLE VE DÖNGÜYÜ DURDUR
-                local _, rpBackInside = State.Shared.GetCharParts()
-                if not rpBackInside or not isTokenAlive(myToken) then return end
-                local backExitDir = findOpenDoorwayDirection(
-                    rpBackInside.Position,
-                    State.CooldownMemory.DormsEntryDir and (-State.CooldownMemory.DormsEntryDir) or nil
-                )
-
-                updateUIStatus("Cooldown [6/6]: Eski konuma çıkılıyor...")
-                stepForwardSmooth(backExitDir, State.CooldownAI.BackExitDistance or 8.5, myToken)
-                if not isTokenAlive(myToken) then return end
-
-                updateUIStatus("Cooldown [6/6]: Tamamlanıyor...")
-                if not waitInterruptible(CD_CONFIG.ReturnWaitSeconds, myToken) then return end
-
-                State.CooldownEngine.Stop("Cooldown tazelendi (AI başarılı konumları öğrendi).")
-            end)
-
-            if not ok then
-                warn("[CooldownTazele] Hata:", err)
-                State.CooldownEngine.Stop("Cooldown hatası: " .. tostring(err))
-            elseif isTokenAlive(myToken) then
-                State.CooldownEngine.Stop("Cooldown tazeleme durduruldu.")
-            end
-        end)
-    end
-end
-
-
--- ==========================================
--- 4. TAKILMA KORUMALI & KİLİTSİZ HAREKET MOTORU
--- ==========================================
-local function moveToCFrame(targetCF, customOffset)
-    local _, rootPart, humanoid = getCharacterParts()
-    if not rootPart or not humanoid or not targetCF then return false end
-
-    unseatCharacter(humanoid)
-    requestStreamAt(targetCF.Position)
-
-    if State.ActiveTween then
-        pcall(function() State.ActiveTween:Cancel() end)
-        State.ActiveTween = nil
-    end
-
-    RuntimeCache.ActiveMoveToken += 1
-    local myToken = RuntimeCache.ActiveMoveToken
-    State.IsMovingOrInteracting = true
-
-    local function releaseMoveState()
-        if RuntimeCache.ActiveMoveToken == myToken then
-            State.IsMovingOrInteracting = false
-        end
-    end
-
-    local okMove, arrived = pcall(function()
-        local offset = customOffset or CONFIG.OffsetDistance or Vector3.new(0, 2, 0)
-        local goalPos = targetCF.Position + offset
-        local goalCF = getSafeLookCFrame(goalPos, targetCF.Position)
-        local dist = (rootPart.Position - goalPos).Magnitude
-
-        if dist < 2.2 then
-            rootPart.CFrame = getSafeLookCFrame(rootPart.Position, targetCF.Position)
-            return true
-        end
-
-        if CONFIG.MovementMode == "Teleport" then
-            rootPart.CFrame = goalCF
-            task.wait(0.12)
-            return rootPart.Parent ~= nil and (rootPart.Position - goalPos).Magnitude < 8
-        end
-
-        local duration = math.clamp(dist / math.max(CONFIG.TweenSpeed or 45, 15), 0.15, 8)
-        local tween = TweenService:Create(rootPart, TweenInfo.new(duration, Enum.EasingStyle.Linear), { CFrame = goalCF })
-        State.ActiveTween = tween
-        tween:Play()
-
-        local completed = false
-        local conn = tween.Completed:Connect(function()
-            completed = true
-        end)
-
-        local startTime = os.clock()
-        local lastProgressPos = rootPart.Position
-        local lastProgressTime = startTime
-        local aborted = false
-
-        while not completed and (os.clock() - startTime) < (duration + 1.5) do
-            if State.ActiveTween ~= tween or RuntimeCache.ActiveMoveToken ~= myToken then
-                aborted = true
-                break
-            end
-            if not rootPart.Parent or not humanoid.Parent or humanoid.Health <= 0 then
-                aborted = true
-                break
-            end
-
-            local now = os.clock()
-            if (now - lastProgressTime) >= 0.9 then
-                if (rootPart.Position - lastProgressPos).Magnitude < 0.4 then
-                    break
-                end
-                lastProgressPos = rootPart.Position
-                lastProgressTime = now
-            end
-
-            task.wait(0.05)
-        end
-
-        pcall(function() conn:Disconnect() end)
-        if State.ActiveTween == tween then
-            pcall(function() tween:Cancel() end)
-            State.ActiveTween = nil
-        end
-
-        if aborted or not rootPart.Parent or not humanoid.Parent or humanoid.Health <= 0 then
-            return false
-        end
-
-        local remaining = (rootPart.Position - goalPos).Magnitude
-        if remaining > 4.5 and remaining < 18 then
-            rootPart.CFrame = goalCF
-            task.wait(0.08)
-        end
-
-        return (rootPart.Position - goalPos).Magnitude < 8
-    end)
-
-    releaseMoveState()
-    return okMove and arrived == true
 end
 
 -- ==========================================
 -- 5. DETECTIVE AI ÇEKİRDEK, DECAY, SPATIAL DIFFUSION, UCB1 & JSON v3
--- (Cooldown AI öğrenme verileri de otomatik kaydedilir)
 -- ==========================================
 do
     local MATCH_PROFILES = {
@@ -3201,9 +2184,9 @@ do
         return math.clamp(count / target, 0, 1)
     end
 
-    function DetectiveAI.MoveToZone(zone, customOffset)
+    function DetectiveAI.MoveToZone(zone, customOffset, checkAliveFn)
         if not zone or not zone.Position then return false end
-        local arrived = moveToCFrame(CFrame.new(zone.Position), customOffset)
+        local arrived = moveToCFrame(CFrame.new(zone.Position), customOffset or Vector3.new(0, 1.5, 0), checkAliveFn)
         if not arrived then
             DetectiveAI.RecordZoneVisit(zone, 0)
         end
@@ -3269,7 +2252,7 @@ do
     function DetectiveAI.SetMatchProfile(profileName)
         if profileName == "Auto" or MATCH_PROFILES[profileName] then
             State.AI.MatchProfile = profileName
-            updateAITelemetry()
+            safeUpdateAITelemetry()
             return true
         end
         return false
@@ -3594,6 +2577,7 @@ do
 
     function DetectiveAI.ResetRoundMemory(keepZoneHeatmap)
         table.clear(State.CollectedCache)
+        table.clear(State.CountedEvidenceObjects)
         table.clear(State.TempBlacklist)
         table.clear(State.AI.LiveAlerts)
         table.clear(State.AI.FailCounts)
@@ -3900,7 +2884,7 @@ do
 
         local prunedZones = DetectiveAI.DecayAllZones()
         local prunedFeatures = DetectiveAI.DecayAllFeatures()
-        updateAITelemetry()
+        safeUpdateAITelemetry()
 
         return true, string.format(
             "%d imza, %d oda yüklendi (%d/%d budandı)",
@@ -3959,7 +2943,7 @@ do
         local rawJson = adapter.Read()
         if not rawJson then return false, "Önceki oturum kaydı yok" end
         local ok, msg = DetectiveAI.DeserializeMemory(rawJson)
-        if ok then updateUIStatus("AI Hafıza: " .. msg) end
+        if ok then safeUpdateUIStatus("AI Hafıza: " .. msg) end
         return ok, msg
     end
 
@@ -4160,7 +3144,9 @@ do
                 if not desc or not desc.Parent or isPlayerCharacterDescendant(desc) then return end
                 State.AI.InteractiveRegistry[desc] = true
 
-                if desc:IsA("ProximityPrompt") and safeIsDepositPrompt(desc, true) then return end
+                if (desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector")) and safeIsDepositPrompt(desc, true) then
+                    return
+                end
 
                 local rootObj, anchorPart = resolveEvidenceRoot(desc)
                 if not rootObj or not anchorPart then return end
@@ -4212,7 +3198,6 @@ do
         local anchorPart = evInfo.AnchorPart
         local interact = evInfo.Interact
         local isPrompt = interact and interact:IsA("ProximityPrompt")
-        local genericNames = CONFIG.GenericObjectNames or {}
 
         if success then
             State.CollectedCache[rootObj] = true
@@ -4223,11 +3208,11 @@ do
             local rLower = string.lower(rootObj.Name)
             local aLower = anchorPart and string.lower(anchorPart.Name) or ""
 
-            if not genericNames[rLower] and #rLower >= 2 then
+            if not isGenericObjectName(rLower) and #rLower >= 2 then
                 State.LearnedEvidenceNames[rLower] = true
                 DetectiveAI.ReinforceFeature("Name", rLower, 0.22)
             end
-            if anchorPart and not genericNames[aLower] and #aLower >= 2 then
+            if anchorPart and not isGenericObjectName(aLower) and #aLower >= 2 then
                 State.LearnedEvidenceNames[aLower] = true
                 DetectiveAI.ReinforceFeature("Name", aLower, 0.18)
             end
@@ -4247,7 +3232,7 @@ do
             if isPrompt then
                 local objTxt = string.lower(interact.ObjectText or "")
                 local actTxt = string.lower(interact.ActionText or "")
-                if #objTxt >= 3 and not genericNames[objTxt] then
+                if #objTxt >= 3 and not isGenericObjectName(objTxt) then
                     State.LearnedPromptTexts[objTxt] = true
                     DetectiveAI.ReinforceFeature("Prompt", objTxt, 0.22)
                 end
@@ -4307,6 +3292,7 @@ do
     end
 
     function DetectiveAI.Cleanup()
+        State.BoatWatcherActive = false
         if State.AI.WatcherConn then
             pcall(function() State.AI.WatcherConn:Disconnect() end)
             State.AI.WatcherConn = nil
@@ -4326,11 +3312,10 @@ do
 end
 
 -- ==========================================
--- 6. COOLDOWN MEKÂNSAL AI & ÖĞRENME MOTORU (V5.0)
--- (360° Raycast Çevre Algılama + LOS + Engelden Kaçınma + Pekiştirmeli Öğrenme)
+-- 6. BİRLEŞİK COOLDOWN MEKÂNSAL AI MOTORU (V5.1)
+-- (Tek motor: 360° Raycast + LOS + Kabin Sınırı + Pekiştirmeli Öğrenme)
 -- ==========================================
 do
-    local activeCooldownTween = nil
     local activeTempConns = {}
     local lastBtnClickAt = 0
 
@@ -4345,8 +3330,9 @@ do
         MapDormsKeywords = { "dorm", "dorms", "station" },
 
         PromptDetectRadius = 18,
-        LocalProbeRadius = 24,
-        StandRings = { 3.1, 4.6 },
+        LocalProbeRadius = 22,
+        MaxCabinRadius = 6.2,
+        StandRings = { 2.8, 4.3 },
         StandAngles = 8,
         MaxLearnedPerStage = 6,
         SpotMergeDist = 2.0,
@@ -4356,10 +3342,9 @@ do
         ElevatorRideMaxWait = 6.0,
         ElevatorPostMoveDoorWait = 1.4,
         ElevatorStaticDoorWait = 2.5,
-        ForwardWalkDistance = 11,
+        ForwardWalkDistance = 10,
         LobbyWaitSeconds = 1.0,
         ReturnWaitSeconds = 1.0,
-        DefaultMoveSpeed = 48,
     }
 
     local function clearTempConns()
@@ -4370,9 +3355,7 @@ do
     end
 
     local function trackTempConn(conn)
-        if conn then
-            table.insert(activeTempConns, conn)
-        end
+        if conn then table.insert(activeTempConns, conn) end
         return conn
     end
 
@@ -4381,7 +3364,7 @@ do
     end
 
     local function setCooldownButtonUI(running)
-        if UI.CooldownBtn and UI.CooldownBtn.Parent then
+        if UI and UI.CooldownBtn and UI.CooldownBtn.Parent then
             if running then
                 UI.CooldownBtn.Text = "Cooldown Durdur"
                 UI.CooldownBtn.BackgroundColor3 = Color3.fromRGB(205, 55, 75)
@@ -4390,7 +3373,7 @@ do
                 UI.CooldownBtn.BackgroundColor3 = Color3.fromRGB(130, 78, 205)
             end
         end
-        updateFloatingIndicator()
+        safeUpdateFloatingIndicator()
     end
 
     local function waitInterruptible(seconds, token)
@@ -4422,9 +3405,7 @@ do
     local function textHasAny(lowerText, keywords)
         if not keywords or #keywords == 0 then return false end
         for _, kw in ipairs(keywords) do
-            if string.find(lowerText, kw, 1, true) then
-                return true
-            end
+            if string.find(lowerText, kw, 1, true) then return true end
         end
         return false
     end
@@ -4442,9 +3423,7 @@ do
     local function getInteractAnchorAndCF(inst)
         if not inst or not inst.Parent then return nil, nil end
         local parent = inst.Parent
-        if parent:IsA("Attachment") and parent.Parent then
-            parent = parent.Parent
-        end
+        if parent:IsA("Attachment") and parent.Parent then parent = parent.Parent end
         local cf = getTargetCFrame(inst) or getTargetCFrame(parent)
         return parent, cf
     end
@@ -4465,20 +3444,6 @@ do
         return rp
     end
 
-    local function getNearbyPartsSafe(centerPos, radius)
-        local character = getCharacterParts()
-        local op = OverlapParams.new()
-        op.FilterType = Enum.RaycastFilterType.Exclude
-        op.FilterDescendantsInstances = character and { character } or {}
-        local ok, parts = pcall(function()
-            return Workspace:GetPartBoundsInRadius(centerPos, radius, op)
-        end)
-        return (ok and parts) and parts or {}
-    end
-
-    -- ==========================================
-    -- COOLDOWN AI: ÖĞRENME BELLEĞİ (PEKİŞTİRMELİ)
-    -- ==========================================
     local function getStageMemory(stageKey)
         State.CooldownMemory.LearnedStages = State.CooldownMemory.LearnedStages or {}
         if not State.CooldownMemory.LearnedStages[stageKey] then
@@ -4530,17 +3495,14 @@ do
             })
         end
 
-        table.sort(list, function(a, b)
-            return (a.Confidence or 0) > (b.Confidence or 0)
-        end)
-
+        table.sort(list, function(a, b) return (a.Confidence or 0) > (b.Confidence or 0) end)
         while #list > CD_CONFIG.MaxLearnedPerStage do
             table.remove(list)
         end
 
         if success then
             DetectiveAI.RequestSave()
-            updateAITelemetry()
+            safeUpdateAITelemetry()
         end
     end
 
@@ -4560,9 +3522,6 @@ do
         return math.clamp(bias, -45, 55)
     end
 
-    -- ==========================================
-    -- COOLDOWN AI: 360° ÇEVRE ALGILAMA & GÜVENLİ DURUŞ SEÇİCİ
-    -- ==========================================
     local function isBodySpaceClear(standPos)
         local character = getCharacterParts()
         local op = OverlapParams.new()
@@ -4583,26 +3542,22 @@ do
         return true
     end
 
-    local function evaluateStandCandidate(stageKey, rawPos, targetPos, targetObj, playerOriginPos)
-        local rayParams = makeExcludeRayParams(nil)
-
-        -- 1) Zemin doğrulaması (boşluğa veya harita dışına gitmeyi önler)
-        local floorHit = Workspace:Raycast(rawPos + Vector3.new(0, 3.0, 0), Vector3.new(0, -9.5, 0), rayParams)
-        if not floorHit then
-            return nil
+    local function evaluateStandCandidate(stageKey, rawPos, targetPos, targetObj, playerOriginPos, cabinFenceCenter)
+        if cabinFenceCenter then
+            local flatDist = Vector2.new(rawPos.X - cabinFenceCenter.X, rawPos.Z - cabinFenceCenter.Z).Magnitude
+            if flatDist > CD_CONFIG.MaxCabinRadius then
+                return nil
+            end
         end
+
+        local rayParams = makeExcludeRayParams(nil)
+        local floorHit = Workspace:Raycast(rawPos + Vector3.new(0, 3.0, 0), Vector3.new(0, -9.5, 0), rayParams)
+        if not floorHit then return nil end
 
         local standPos = Vector3.new(rawPos.X, floorHit.Position.Y + 3.0, rawPos.Z)
-
-        -- 2) Fiziksel sığma (duvar/kapı içi kontrolü)
-        local clearBody = isBodySpaceClear(standPos)
-        if not clearBody then
-            return nil
-        end
+        if not isBodySpaceClear(standPos) then return nil end
 
         local score = 20
-
-        -- 3) Hedefe Görüş Hattı (LOS - arada duvar varsa elenir/cezalandırılır)
         local eyePos = standPos + Vector3.new(0, 1.4, 0)
         local toTarget = targetPos - eyePos
         local losClear = false
@@ -4619,28 +3574,18 @@ do
             losClear = true
         end
 
-        if losClear then
-            score += 48
-        else
-            score -= 55
-        end
+        score += losClear and 48 or -55
 
-        -- 4) Oyuncunun bulunduğu taraf avantajı (kapalı kapının arkasına atlamayı önler)
         if playerOriginPos then
             local fromOrigin = standPos - playerOriginPos
             local origDist = fromOrigin.Magnitude
             if origDist > 0.5 and origDist <= 28 then
                 local reachHit = Workspace:Raycast(playerOriginPos + Vector3.new(0, 1.0, 0), fromOrigin, rayParams)
-                if not reachHit then
-                    score += 24
-                else
-                    score -= 18
-                end
+                score += reachHit and -18 or 24
             end
             score -= math.min(origDist * 0.65, 16)
         end
 
-        -- 5) İdeal etkileşim mesafesi (2.6 - 4.8 stud arası en kararlı alan)
         local horizDist = Vector2.new(standPos.X - targetPos.X, standPos.Z - targetPos.Z).Magnitude
         if horizDist >= 2.3 and horizDist <= 4.8 then
             score += 14
@@ -4648,7 +3593,6 @@ do
             score -= 15
         end
 
-        -- 6) Pekiştirmeli Öğrenme Hafızası Katkısı
         score += getLearnedBiasForPoint(stageKey, standPos, targetPos)
 
         return {
@@ -4659,7 +3603,7 @@ do
         }
     end
 
-    local function buildSmartStandPoints(stageKey, targetCF, targetObj, playerOriginPos)
+    local function buildSmartStandPoints(stageKey, targetCF, targetObj, playerOriginPos, cabinFenceCenter)
         if not targetCF then return {} end
         local targetPos = targetCF.Position
         local candidates = {}
@@ -4671,14 +3615,13 @@ do
             end
             table.insert(seen, rawPos)
 
-            local eval = evaluateStandCandidate(stageKey, rawPos, targetPos, targetObj, playerOriginPos)
+            local eval = evaluateStandCandidate(stageKey, rawPos, targetPos, targetObj, playerOriginPos, cabinFenceCenter)
             if eval then
                 eval.Score += (extraBonus or 0)
                 table.insert(candidates, eval)
             end
         end
 
-        -- Öncelik A: Bu aşama için AI'ın önceden öğrendiği yüksek güvenli noktalar
         for _, mem in ipairs(getStageMemory(stageKey)) do
             if (mem.Confidence or 0) >= 0.45 then
                 if mem.StandPos and (mem.StandPos - targetPos).Magnitude <= 14 then
@@ -4690,7 +3633,6 @@ do
             end
         end
 
-        -- Öncelik B: Nesnenin kendi ön/arka/yan normalleri
         local baseDirs = {
             flatDir(targetCF.LookVector),
             flatDir(-targetCF.LookVector),
@@ -4703,7 +3645,6 @@ do
             end
         end
 
-        -- Öncelik C: 360° tam çevre taraması
         local angleStep = (math.pi * 2) / CD_CONFIG.StandAngles
         for _, r in ipairs(CD_CONFIG.StandRings) do
             for i = 0, CD_CONFIG.StandAngles - 1 do
@@ -4713,86 +3654,25 @@ do
             end
         end
 
-        table.sort(candidates, function(a, b)
-            return a.Score > b.Score
-        end)
-
+        table.sort(candidates, function(a, b) return a.Score > b.Score end)
         return candidates
     end
 
-    -- Cooldown hareketi: hedef duruş noktasına gider, nesneye döner, etkileşim için çarpışmayı açar
     local function cdMoveAndFace(standPos, lookAtPos, token)
         if not standPos or not isTokenAlive(token) then return false end
-        local _, rootPart, humanoid = getCharacterParts()
-        if not rootPart or not rootPart.Parent then return false end
-
-        local goalCF = lookAtPos and getSafeLookCFrame(standPos, lookAtPos) or CFrame.new(standPos)
-        local dist = (rootPart.Position - standPos).Magnitude
-
-        unseatCharacter(humanoid)
-        requestStreamAt(standPos)
-
-        RuntimeCache.ActiveMoveToken += 1
-        State.IsMovingOrInteracting = true
-
-        if CONFIG.MovementMode == "Teleport" or dist <= 2.4 then
-            pcall(function()
-                rootPart.CFrame = goalCF
-                rootPart.AssemblyLinearVelocity = Vector3.zero
-            end)
-            State.IsMovingOrInteracting = false
-            restoreCharacterCollision()
+        local ok = moveToCFrame(CFrame.new(standPos), Vector3.zero, function()
             return isTokenAlive(token)
-        end
-
-        local speed = tonumber(CONFIG.TweenSpeed) or tonumber(CONFIG.MoveSpeed) or CD_CONFIG.DefaultMoveSpeed
-        if speed < 12 then speed = CD_CONFIG.DefaultMoveSpeed end
-        local duration = math.clamp(dist / speed, 0.14, 8.0)
-
-        if activeCooldownTween then
-            pcall(function() activeCooldownTween:Cancel() end)
-            activeCooldownTween = nil
-        end
-
-        local tweenDone = false
-        local tween = TweenService:Create(
-            rootPart,
-            TweenInfo.new(duration, Enum.EasingStyle.Linear),
-            { CFrame = goalCF }
-        )
-        activeCooldownTween = tween
-        State.ActiveTween = tween
-
-        local doneConn = trackTempConn(tween.Completed:Connect(function()
-            tweenDone = true
-        end))
-
-        tween:Play()
-
-        local deadline = os.clock() + duration + 0.65
-        while not tweenDone and os.clock() < deadline do
-            if not isTokenAlive(token) or not rootPart.Parent then
-                pcall(function() tween:Cancel() end)
-                break
-            end
-            task.wait(0.05)
-        end
-
-        pcall(function() doneConn:Disconnect() end)
-        if activeCooldownTween == tween then activeCooldownTween = nil end
-        if State.ActiveTween == tween then State.ActiveTween = nil end
-
-        State.IsMovingOrInteracting = false
+        end)
         restoreCharacterCollision()
-
-        if isTokenAlive(token) and rootPart.Parent then
-            pcall(function()
-                rootPart.CFrame = goalCF
-                rootPart.AssemblyLinearVelocity = Vector3.zero
-            end)
-            return true
+        if ok and isTokenAlive(token) then
+            local _, rootPart = getCharacterParts()
+            if rootPart and rootPart.Parent and lookAtPos then
+                pcall(function()
+                    rootPart.CFrame = getSafeLookCFrame(rootPart.Position, lookAtPos)
+                end)
+            end
         end
-        return false
+        return ok
     end
 
     local function findActivePromptNear(centerPos, radius, includeKeywords, excludeKeywords)
@@ -4847,9 +3727,7 @@ do
         end
 
         for inst in pairs(State.AI.InteractiveRegistry) do
-            if inst and inst.Parent then
-                inspectInteractive(inst)
-            end
+            if inst and inst.Parent then inspectInteractive(inst) end
         end
 
         return best
@@ -4975,14 +3853,10 @@ do
                 local lowerName = string.lower(obj.Name)
                 if textHasAny(lowerName, CD_CONFIG.MapElevatorKeywords) then
                     local cf = getTargetCFrame(obj)
-                    if cf then
-                        table.insert(elevatorCandidates, { CF = cf, Obj = obj })
-                    end
+                    if cf then table.insert(elevatorCandidates, { CF = cf, Obj = obj }) end
                 elseif textHasAny(lowerName, CD_CONFIG.MapDormsKeywords) then
                     local cf = getTargetCFrame(obj)
-                    if cf then
-                        table.insert(dormsPositions, cf.Position)
-                    end
+                    if cf then table.insert(dormsPositions, cf.Position) end
                 end
             end
         end
@@ -4990,8 +3864,7 @@ do
         if not isTokenAlive(token) then return nil, nil end
 
         if #elevatorCandidates > 0 then
-            local best = nil
-            local bestMetric = math.huge
+            local best, bestMetric = nil, math.huge
             for _, cand in ipairs(elevatorCandidates) do
                 local metric = (cand.CF.Position - playerPos).Magnitude
                 if #dormsPositions > 0 then
@@ -5007,14 +3880,11 @@ do
                     best = cand
                 end
             end
-            if best then
-                return best.CF, best.Obj
-            end
+            if best then return best.CF, best.Obj end
         end
 
         if #dormsPositions > 0 then
-            local bestPos = dormsPositions[1]
-            local bestDist = (bestPos - playerPos).Magnitude
+            local bestPos, bestDist = dormsPositions[1], (dormsPositions[1] - playerPos).Magnitude
             for i = 2, #dormsPositions do
                 local d = (dormsPositions[i] - playerPos).Magnitude
                 if d < bestDist then
@@ -5028,17 +3898,13 @@ do
         return nil, nil
     end
 
-    -- AI Destekli Yaklaşma ve Etkileşim Yakalama (Doğru Açı + Öğrenme)
-    local function acquirePromptWithSpatialAI(stageKey, stepText, includeKeywords, excludeKeywords, preferredCF, preferredObj, probeKeywords, token)
+    local function acquirePromptWithSpatialAI(stageKey, stepText, includeKeywords, excludeKeywords, preferredCF, preferredObj, probeKeywords, token, cabinFenceCenter)
         if not isTokenAlive(token) then return nil end
 
-        -- 0) Halihazırda görünürse direkt yakala ve mevcut duruşu öğren
         local found = waitForPromptToAppear(includeKeywords, excludeKeywords, 0.35, token)
         if found then
             local _, rp = getCharacterParts()
-            if rp then
-                recordStageSpotOutcome(stageKey, rp.Position, found.CFrame.Position, true)
-            end
+            if rp then recordStageSpotOutcome(stageKey, rp.Position, found.CFrame.Position, true) end
             return found
         end
 
@@ -5046,13 +3912,11 @@ do
         if not rootPart or not isTokenAlive(token) then return nil end
         local originPos = rootPart.Position
 
-        -- 1) Tercih edilen hedef etrafında AI ile en iyi duruş açılarını dene
         if preferredCF then
-            local spots = buildSmartStandPoints(stageKey, preferredCF, preferredObj, originPos)
+            local spots = buildSmartStandPoints(stageKey, preferredCF, preferredObj, originPos, cabinFenceCenter)
             local maxTries = math.min(#spots, 4)
 
             if maxTries == 0 then
-                -- Çok dar alan: hafif yüksek güvenli geri dönüş
                 table.insert(spots, { StandPos = preferredCF.Position + Vector3.new(0, 1.5, 0), LookAt = preferredCF.Position })
                 maxTries = 1
             end
@@ -5060,7 +3924,7 @@ do
             for i = 1, maxTries do
                 if not isTokenAlive(token) then return nil end
                 local spot = spots[i]
-                updateUIStatus(string.format("%s (AI açı %d/%d)", stepText, i, maxTries))
+                safeUpdateUIStatus(string.format("%s (AI açı %d/%d)", stepText, i, maxTries))
                 if not cdMoveAndFace(spot.StandPos, spot.LookAt, token) then return nil end
 
                 local waitDur = (i == 1) and CD_CONFIG.PromptAppearTimeout or CD_CONFIG.SpotWaitSeconds
@@ -5074,23 +3938,23 @@ do
             end
         end
 
-        -- 2) Yakındaki kapı/panel parçalarını AI gözüyle tarayarak doğru taraftan yaklaş
         local _, curRP = getCharacterParts()
         if not curRP or not isTokenAlive(token) then return nil end
-        local searchCenter = preferredCF and preferredCF.Position or curRP.Position
-        local probeTargets = collectProbeTargets(searchCenter, CD_CONFIG.LocalProbeRadius, probeKeywords)
+        local searchCenter = cabinFenceCenter or (preferredCF and preferredCF.Position) or curRP.Position
+        local probeRad = cabinFenceCenter and 10 or CD_CONFIG.LocalProbeRadius
+        local probeTargets = collectProbeTargets(searchCenter, probeRad, probeKeywords)
         local maxProbes = math.min(#probeTargets, 5)
 
         for pIdx = 1, maxProbes do
             if not isTokenAlive(token) then return nil end
             local target = probeTargets[pIdx]
-            local spots = buildSmartStandPoints(stageKey, target.CF, target.Obj, curRP.Position)
+            local spots = buildSmartStandPoints(stageKey, target.CF, target.Obj, curRP.Position, cabinFenceCenter)
             local triesForProbe = math.min(#spots, 2)
 
             for sIdx = 1, triesForProbe do
                 if not isTokenAlive(token) then return nil end
                 local spot = spots[sIdx]
-                updateUIStatus(string.format("%s (AI tarama %d/%d)", stepText, pIdx, maxProbes))
+                safeUpdateUIStatus(string.format("%s (AI tarama %d/%d)", stepText, pIdx, maxProbes))
                 if not cdMoveAndFace(spot.StandPos, spot.LookAt, token) then return nil end
 
                 found = waitForPromptToAppear(includeKeywords, excludeKeywords, CD_CONFIG.SpotWaitSeconds, token)
@@ -5106,7 +3970,7 @@ do
         return nil
     end
 
-    local function triggerElevatorInteract(stageKey, entry, token)
+    local function triggerElevatorInteract(stageKey, entry, token, cabinFenceCenter)
         if not entry or not entry.Interact or not entry.Interact.Parent or not isTokenAlive(token) then
             return false
         end
@@ -5117,9 +3981,8 @@ do
         local interact = entry.Interact
         local cf = getTargetCFrame(interact) or entry.CFrame
 
-        -- Çok uzaktaysa doğrudan içine dalmak yerine AI'ın seçtiği en iyi LOS noktasına git
         if cf and (rootPart.Position - cf.Position).Magnitude > 6.5 then
-            local spots = buildSmartStandPoints(stageKey, cf, entry.Anchor, rootPart.Position)
+            local spots = buildSmartStandPoints(stageKey, cf, entry.Anchor, rootPart.Position, cabinFenceCenter)
             local standPos = (#spots > 0) and spots[1].StandPos or (cf.Position + Vector3.new(0, 1.2, 0))
             if not cdMoveAndFace(standPos, cf.Position, token) then return false end
             if not waitInterruptible(0.15, token) then return false end
@@ -5165,10 +4028,7 @@ do
                 waitInterruptible(0.2, token)
             end
 
-            for _, c in ipairs(localConns) do
-                pcall(function() c:Disconnect() end)
-            end
-
+            for _, c in ipairs(localConns) do pcall(function() c:Disconnect() end) end
             pcall(function()
                 if interact and interact.Parent and origLOS ~= nil then
                     interact.RequiresLineOfSight = origLOS
@@ -5188,14 +4048,12 @@ do
         return false
     end
 
-    -- 16 Yönlü Geniş Kapı Koridoru + Zemin Algılayıcı
     local function findWidestOpenDoorwayDirection(originPos, preferredDir)
         local rayParams = makeExcludeRayParams(nil)
         local rayOrigin = originPos + Vector3.new(0, 0.6, 0)
         local rayCount = 16
         local step = (math.pi * 2) / rayCount
-        local clearances = {}
-        local dirs = {}
+        local clearances, dirs = {}, {}
 
         for i = 1, rayCount do
             local ang = (i - 1) * step
@@ -5204,12 +4062,9 @@ do
             local hit = Workspace:Raycast(rayOrigin, d * 24, rayParams)
             local dist = hit and hit.Distance or 24
 
-            -- Önünde zemin var mı kontrol et
             local aheadPos = originPos + (d * math.min(dist * 0.6, 7))
             local floorCheck = Workspace:Raycast(aheadPos + Vector3.new(0, 2.5, 0), Vector3.new(0, -8, 0), rayParams)
-            if not floorCheck then
-                dist *= 0.25
-            end
+            if not floorCheck then dist *= 0.25 end
             clearances[i] = dist
         end
 
@@ -5220,7 +4075,6 @@ do
         for i = 1, rayCount do
             local prevIdx = (i == 1) and rayCount or (i - 1)
             local nextIdx = (i == rayCount) and 1 or (i + 1)
-            -- Komşu ışınlarla birlikte koridor genişliği skoru (kapı kenarına takılmayı engeller)
             local corridorScore = (clearances[i] * 0.55) + (math.min(clearances[prevIdx], clearances[nextIdx]) * 0.45)
             if prefUnit then
                 corridorScore += math.max(0, dirs[i]:Dot(prefUnit)) * 3.5
@@ -5309,14 +4163,14 @@ do
         State.CooldownMemory.LearnedStages = {}
         State.CooldownMemory.ElevatorPanelOffset = nil
         DetectiveAI.RequestSave()
-        updateAITelemetry()
-        updateUIStatus("Asansör AI öğrenim hafızası sıfırlandı.")
+        safeUpdateAITelemetry()
+        safeUpdateUIStatus("Asansör AI öğrenim hafızası sıfırlandı.")
     end
 
     function State.CooldownEngine.SaveCurrentElevatorPoint()
         local _, rootPart = getCharacterParts()
         if not rootPart then
-            updateUIStatus("Karakter hazır değil, asansör kaydedilemedi.")
+            safeUpdateUIStatus("Karakter hazır değil, asansör kaydedilemedi.")
             return false
         end
 
@@ -5324,7 +4178,7 @@ do
         State.CooldownMemory.DormsEntryDir = flatDir(rootPart.CFrame.LookVector)
         State.CooldownMemory.ElevatorPanelOffset = nil
         recordStageSpotOutcome("DormsDoor", rootPart.Position, rootPart.Position + (State.CooldownMemory.DormsEntryDir * 3.2), true)
-        updateUIStatus("Dorms asansör noktası AI hafızasına kaydedildi!")
+        safeUpdateUIStatus("Dorms asansör noktası AI hafızasına kaydedildi!")
         return true
     end
 
@@ -5334,14 +4188,8 @@ do
         State.IsMovingOrInteracting = false
         setCooldownButtonUI(false)
 
-        if reasonText then
-            updateUIStatus(reasonText)
-        end
+        if reasonText then safeUpdateUIStatus(reasonText) end
 
-        if activeCooldownTween then
-            pcall(function() activeCooldownTween:Cancel() end)
-            activeCooldownTween = nil
-        end
         if State.ActiveTween then
             pcall(function() State.ActiveTween:Cancel() end)
             State.ActiveTween = nil
@@ -5373,7 +4221,6 @@ do
             return
         end
 
-        -- Ana devriyeyi temiz kapat (hata zincirini engeller)
         if State.PatrolEngine and State.PatrolEngine.Stop then
             State.PatrolEngine.Stop(nil)
         end
@@ -5382,7 +4229,7 @@ do
         local myToken = State.CooldownToken
         State.CooldownRefreshing = true
         setCooldownButtonUI(true)
-        updateUIStatus("Cooldown AI [1/6]: Çevre taranıyor...")
+        safeUpdateUIStatus("Cooldown AI [1/6]: Çevre taranıyor...")
 
         State.CooldownThread = task.spawn(function()
             local ok, err = pcall(function()
@@ -5392,13 +4239,12 @@ do
                     return
                 end
 
-                -- 1) DORMS KAPISINA AI İLE DOĞRU AÇIDAN YAKLAŞ -> OPEN DOOR
                 local dormsAnchorCF, dormsAnchorObj = findDormsElevatorAnchor(myToken)
                 if not isTokenAlive(myToken) then return end
 
                 if dormsAnchorCF and (rootPart.Position - dormsAnchorCF.Position).Magnitude > 20 then
-                    updateUIStatus("Cooldown AI [1/6]: Asansör bölgesine gidiliyor...")
-                    local approachSpots = buildSmartStandPoints("DormsDoor", dormsAnchorCF, dormsAnchorObj, rootPart.Position)
+                    safeUpdateUIStatus("Cooldown AI [1/6]: Asansör bölgesine gidiliyor...")
+                    local approachSpots = buildSmartStandPoints("DormsDoor", dormsAnchorCF, dormsAnchorObj, rootPart.Position, nil)
                     local destPos = (#approachSpots > 0) and approachSpots[1].StandPos or (dormsAnchorCF.Position + Vector3.new(0, 1.5, 0))
                     if not cdMoveAndFace(destPos, dormsAnchorCF.Position, myToken) then return end
                     if not waitInterruptible(0.2, myToken) then return end
@@ -5412,7 +4258,8 @@ do
                     dormsAnchorCF,
                     dormsAnchorObj,
                     CD_CONFIG.DoorProbeKeywords,
-                    myToken
+                    myToken,
+                    nil
                 )
                 if not isTokenAlive(myToken) then return end
 
@@ -5420,8 +4267,8 @@ do
                 if dormsDoorPrompt then
                     dormsDoorPos = dormsDoorPrompt.CFrame.Position
                     State.CooldownMemory.DormsDoorCF = dormsDoorPrompt.CFrame
-                    updateUIStatus("Cooldown AI [1/6]: Kapı açılıyor...")
-                    triggerElevatorInteract("DormsDoor", dormsDoorPrompt, myToken)
+                    safeUpdateUIStatus("Cooldown AI [1/6]: Kapı açılıyor...")
+                    triggerElevatorInteract("DormsDoor", dormsDoorPrompt, myToken, nil)
                     if not waitInterruptible(CD_CONFIG.DoorOpenWait, myToken) then return end
                 else
                     local alreadyLobby = waitForPromptToAppear(CD_CONFIG.LobbyKeywords, nil, 0.5, myToken)
@@ -5432,29 +4279,26 @@ do
                     dormsDoorPos = rootPart.Position
                 end
 
-                -- 2) ASANSÖR İÇİNE GİR -> LOBBY ETKİLEŞİMİ
-                updateUIStatus("Cooldown AI [2/6]: Kabine giriliyor (Lobby)...")
+                safeUpdateUIStatus("Cooldown AI [2/6]: Kabine giriliyor (Lobby)...")
                 local _, rp2 = getCharacterParts()
                 if not rp2 or not isTokenAlive(myToken) then return end
 
                 local entryDir = State.CooldownMemory.DormsEntryDir
                     or findWidestOpenDoorwayDirection(rp2.Position, dormsDoorPos and flatDir(dormsDoorPos - rp2.Position) or rp2.CFrame.LookVector)
-                local cabinGuessCF
-                if State.CooldownMemory.ElevatorPanelOffset and dormsDoorPos then
-                    cabinGuessCF = CFrame.new(dormsDoorPos + State.CooldownMemory.ElevatorPanelOffset)
-                else
-                    cabinGuessCF = CFrame.new((dormsDoorPos or rp2.Position) + (entryDir * 6.5))
-                end
+                local cabinGuessPos = (State.CooldownMemory.ElevatorPanelOffset and dormsDoorPos)
+                    and (dormsDoorPos + State.CooldownMemory.ElevatorPanelOffset)
+                    or ((dormsDoorPos or rp2.Position) + (entryDir * 4.8))
 
                 local lobbyPrompt = acquirePromptWithSpatialAI(
                     "LobbyPanel",
                     "Cooldown AI [2/6]: Lobby paneli",
                     CD_CONFIG.LobbyKeywords,
                     nil,
-                    cabinGuessCF,
+                    CFrame.new(cabinGuessPos),
                     nil,
                     CD_CONFIG.PanelProbeKeywords,
-                    myToken
+                    myToken,
+                    cabinGuessPos
                 )
                 if not isTokenAlive(myToken) then return end
 
@@ -5471,25 +4315,23 @@ do
                 local _, rpBeforeLobby = getCharacterParts()
                 local preLobbyPos = rpBeforeLobby and rpBeforeLobby.Position or lobbyPrompt.CFrame.Position
 
-                updateUIStatus("Cooldown AI [2/6]: Lobby seçildi, geçiş bekleniyor...")
-                triggerElevatorInteract("LobbyPanel", lobbyPrompt, myToken)
+                safeUpdateUIStatus("Cooldown AI [2/6]: Lobby seçildi, geçiş bekleniyor...")
+                triggerElevatorInteract("LobbyPanel", lobbyPrompt, myToken, cabinGuessPos)
                 if not waitForElevatorRideAndAutoOpen(preLobbyPos, myToken) then return end
 
-                -- 3) LOBBY TARAFINDA AÇIK KORİDORDAN İLERİ GİT & 1 SN BEKLE
                 local _, rpLobbyInside = getCharacterParts()
                 if not rpLobbyInside or not isTokenAlive(myToken) then return end
                 local lobbyCabinPos = rpLobbyInside.Position
                 local lobbyExitDir = findWidestOpenDoorwayDirection(lobbyCabinPos, nil)
 
-                updateUIStatus("Cooldown AI [3/6]: Lobby'ye çıkılıyor...")
+                safeUpdateUIStatus("Cooldown AI [3/6]: Lobby'ye çıkılıyor...")
                 local lobbyOutsidePos = stepForwardSmooth(lobbyExitDir, CD_CONFIG.ForwardWalkDistance, myToken)
                 if not isTokenAlive(myToken) then return end
 
-                updateUIStatus("Cooldown AI [3/6]: 1 saniye bekleniyor...")
+                safeUpdateUIStatus("Cooldown AI [3/6]: 1 saniye bekleniyor...")
                 if not waitInterruptible(CD_CONFIG.LobbyWaitSeconds, myToken) then return end
 
-                -- 4) LOBBY TARAFINDAN GERİ DÖN -> OPEN DOOR
-                updateUIStatus("Cooldown AI [4/6]: Dönüş kapısına yaklaşılıyor...")
+                safeUpdateUIStatus("Cooldown AI [4/6]: Dönüş kapısına yaklaşılıyor...")
                 local returnDir = lobbyOutsidePos and flatDir(lobbyOutsidePos - lobbyCabinPos, lobbyExitDir) or lobbyExitDir
                 local returnDoorCF = getSafeLookCFrame(lobbyCabinPos + (returnDir * 4.5), lobbyCabinPos)
 
@@ -5501,18 +4343,18 @@ do
                     returnDoorCF,
                     nil,
                     CD_CONFIG.DoorProbeKeywords,
-                    myToken
+                    myToken,
+                    nil
                 )
                 if not isTokenAlive(myToken) then return end
 
                 if lobbyReturnDoorPrompt then
-                    updateUIStatus("Cooldown AI [4/6]: Dönüş kapısı açılıyor...")
-                    triggerElevatorInteract("LobbyReturnDoor", lobbyReturnDoorPrompt, myToken)
+                    safeUpdateUIStatus("Cooldown AI [4/6]: Dönüş kapısı açılıyor...")
+                    triggerElevatorInteract("LobbyReturnDoor", lobbyReturnDoorPrompt, myToken, nil)
                     if not waitInterruptible(CD_CONFIG.DoorOpenWait, myToken) then return end
                 end
 
-                -- 5) ASANSÖR İÇİNE GİR -> FACILITY ETKİLEŞİMİ
-                updateUIStatus("Cooldown AI [5/6]: Kabine giriliyor (Facility)...")
+                safeUpdateUIStatus("Cooldown AI [5/6]: Kabine giriliyor (Facility)...")
                 local facilityPrompt = acquirePromptWithSpatialAI(
                     "FacilityPanel",
                     "Cooldown AI [5/6]: Facility paneli",
@@ -5521,7 +4363,8 @@ do
                     CFrame.new(lobbyCabinPos),
                     nil,
                     CD_CONFIG.PanelProbeKeywords,
-                    myToken
+                    myToken,
+                    lobbyCabinPos
                 )
                 if not isTokenAlive(myToken) then return end
 
@@ -5533,11 +4376,10 @@ do
                 local _, rpBeforeFacility = getCharacterParts()
                 local preFacilityPos = rpBeforeFacility and rpBeforeFacility.Position or facilityPrompt.CFrame.Position
 
-                updateUIStatus("Cooldown AI [5/6]: Facility seçildi, dönüş bekleniyor...")
-                triggerElevatorInteract("FacilityPanel", facilityPrompt, myToken)
+                safeUpdateUIStatus("Cooldown AI [5/6]: Facility seçildi, dönüş bekleniyor...")
+                triggerElevatorInteract("FacilityPanel", facilityPrompt, myToken, lobbyCabinPos)
                 if not waitForElevatorRideAndAutoOpen(preFacilityPos, myToken) then return end
 
-                -- 6) ESKİ KONUMDA AÇIK KORİDORDAN ÇIK & DURDUR
                 local _, rpBackInside = getCharacterParts()
                 if not rpBackInside or not isTokenAlive(myToken) then return end
                 local backExitDir = findWidestOpenDoorwayDirection(
@@ -5545,11 +4387,11 @@ do
                     State.CooldownMemory.DormsEntryDir and (-State.CooldownMemory.DormsEntryDir) or nil
                 )
 
-                updateUIStatus("Cooldown AI [6/6]: Eski konuma çıkılıyor...")
+                safeUpdateUIStatus("Cooldown AI [6/6]: Eski konuma çıkılıyor...")
                 stepForwardSmooth(backExitDir, CD_CONFIG.ForwardWalkDistance, myToken)
                 if not isTokenAlive(myToken) then return end
 
-                updateUIStatus("Cooldown AI [6/6]: Tamamlanıyor...")
+                safeUpdateUIStatus("Cooldown AI [6/6]: Tamamlanıyor...")
                 if not waitInterruptible(CD_CONFIG.ReturnWaitSeconds, myToken) then return end
 
                 State.CooldownEngine.Stop("Cooldown AI ile başarıyla tazelendi.")
@@ -5566,7 +4408,7 @@ do
 end
 
 -- ==========================================
--- 7. PART 1: TEK GEÇİŞLİ ODA TARAMA & AI ÖĞRENME MOTORU
+-- 7. BÖLGESEL DEVRİYE HARİTALAMA (ZEMİN HİZALI) & AI ÖĞRENME
 -- ==========================================
 local function buildPatrolZones()
     if State.AI.IsBuildingZones then return end
@@ -5578,25 +4420,27 @@ local function buildPatrolZones()
 
         local mergeRadiusSq = AI_CONFIG.ZoneMergeRadius * AI_CONFIG.ZoneMergeRadius
         local pendingPrompts = {}
+        local structuralFloors = {}
 
-        local function addOrMergeZone(name, pos, isCustom)
+        local function addOrMergeZone(name, pos, isCustom, sourceObj)
             if not pos then return nil end
+            local walkablePos = isCustom and pos or (getWalkableFloorPosition(pos, sourceObj) or pos)
 
             for _, existing in ipairs(State.PatrolZones) do
-                local delta = existing.Position - pos
+                local delta = existing.Position - walkablePos
                 if delta:Dot(delta) < mergeRadiusSq then
                     existing.Density = (existing.Density or 1) + 1
                     return existing
                 end
             end
 
-            local key = DetectiveAI.MakeZoneKey(name, pos)
+            local key = DetectiveAI.MakeZoneKey(name, walkablePos)
             DetectiveAI.GetOrCreateZoneStat(key)
 
             local zoneEntry = {
                 Key = key,
                 Name = name,
-                Position = pos,
+                Position = walkablePos,
                 IsCustom = isCustom == true,
                 Density = 1,
             }
@@ -5606,7 +4450,7 @@ local function buildPatrolZones()
 
         for _, cz in ipairs(State.CustomZones) do
             if cz and cz.Position then
-                addOrMergeZone(cz.Name or "ÖzelBölge", cz.Position, true)
+                addOrMergeZone(cz.Name or "ÖzelBölge", cz.Position, true, nil)
             end
         end
 
@@ -5634,8 +4478,14 @@ local function buildPatrolZones()
                         if not isSingleSmallProp then
                             local cf = getTargetCFrame(obj)
                             if cf then
-                                addOrMergeZone(objName, cf.Position, false)
+                                addOrMergeZone(objName, cf.Position, false, obj)
                             end
+                        end
+                    elseif obj:IsA("BasePart") and obj ~= Workspace.Terrain and obj.CanCollide and obj.Transparency < 0.9 then
+                        -- Yedek yapısal zemin adayları (oda isimleri standart dışıysa devriye boş kalmaz)
+                        local s = obj.Size
+                        if s.X >= 14 and s.Z >= 14 and s.Y <= 6 and not matchesKeyword(objName, CONFIG.BoatNames) then
+                            table.insert(structuralFloors, obj)
                         end
                     end
                 end
@@ -5645,7 +4495,7 @@ local function buildPatrolZones()
         State.AI.RegistryPrimed = true
 
         for _, promptObj in ipairs(pendingPrompts) do
-            if promptObj and promptObj.Parent then
+            if promptObj and promptObj.Parent and not safeIsDepositPrompt(promptObj, false) then
                 local rootTarget, anchorPart = resolveEvidenceRoot(promptObj)
                 if rootTarget and anchorPart then
                     local propNames = string.lower(anchorPart.Name .. " " .. rootTarget.Name)
@@ -5659,9 +4509,20 @@ local function buildPatrolZones()
                         and not matchesKeyword(propNames, CONFIG.BoatNames) then
                         local cf = getTargetCFrame(anchorPart)
                         if cf then
-                            addOrMergeZone("Bölge_" .. rootTarget.Name, cf.Position, false)
+                            addOrMergeZone("Bölge_" .. rootTarget.Name, cf.Position, false, rootTarget)
                         end
                     end
+                end
+            end
+        end
+
+        -- Yeterli oda/prompt noktası çıkmadıysa büyük yürünebilir zeminlerden devriye ağı oluştur
+        if #State.PatrolZones < 3 and #structuralFloors > 0 then
+            for i = 1, math.min(#structuralFloors, 40) do
+                local fp = structuralFloors[i]
+                if fp and fp.Parent then
+                    local topPos = fp.Position + Vector3.new(0, (fp.Size.Y * 0.5) + 3.0, 0)
+                    addOrMergeZone("Alan_" .. fp.Name, topPos, false, fp)
                 end
             end
         end
@@ -5675,16 +4536,16 @@ local function buildPatrolZones()
         DetectiveAI.RebuildZoneNeighbors()
         DetectiveAI.StartLiveWatcher()
 
-        local boatInfo = safeScanAndMemorizeBoatDeposit()
+        local boatOk = safeVerifyBoat(false)
         local boatTag = "Tekne: Taranıyor"
         if BoatMemory and BoatMemory.ManualLocked then
             boatTag = "Tekne: Kayıtlı"
-        elseif boatInfo then
-            boatTag = (BoatMemory and BoatMemory.Verified) and "Tekne: Doğrulandı" or "Tekne: Hazır"
+        elseif boatOk then
+            boatTag = "Tekne: Doğrulandı"
         end
 
-        updateUIZone(string.format("%d Oda (AI Aktif) | %s", #State.PatrolZones, boatTag))
-        updateAITelemetry()
+        safeUpdateUIZone(string.format("%d Oda (AI Aktif) | %s", #State.PatrolZones, boatTag))
+        safeUpdateAITelemetry()
     end)
 
     State.AI.IsBuildingZones = false
@@ -5694,31 +4555,28 @@ local function buildPatrolZones()
 end
 
 local function learnNearbyEvidences()
-    local character, rootPart = getCharacterParts()
+    local _, rootPart = getCharacterParts()
     if not rootPart then return end
 
     local camera = Workspace.CurrentCamera
     local camLook = camera and camera.CFrame.LookVector or rootPart.CFrame.LookVector
 
-    local overlapParams = OverlapParams.new()
-    overlapParams.FilterType = Enum.RaycastFilterType.Exclude
-    overlapParams.FilterDescendantsInstances = character and { character } or {}
-
-    local nearbyParts = Workspace:GetPartBoundsInRadius(rootPart.Position, AI_CONFIG.LearnRadius, overlapParams)
+    local nearbyParts = getNearbyPartsSafe(rootPart.Position, AI_CONFIG.LearnRadius)
     if #nearbyParts == 0 then
-        updateUIStatus("30 stud yakında öğrenilecek nesne bulunamadı.")
+        safeUpdateUIStatus("30 stud yakında öğrenilecek nesne bulunamadı.")
         return
     end
 
     local candidates = {}
     local seenRoots = {}
     local inspectedModels = {}
-    local genericNames = CONFIG.GenericObjectNames or {}
 
     local function evaluateInteractive(desc)
         if not isInteractableClass(desc) then return end
         if isPlayerCharacterDescendant(desc) then return end
-        if desc:IsA("ProximityPrompt") and safeIsDepositPrompt(desc, true) then return end
+        if (desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector")) and safeIsDepositPrompt(desc, true) then
+            return
+        end
 
         local rootObj, anchorPart = resolveEvidenceRoot(desc)
         if not rootObj or not anchorPart or seenRoots[rootObj] then return end
@@ -5775,7 +4633,7 @@ local function learnNearbyEvidences()
     end
 
     if #candidates == 0 then
-        updateUIStatus("30 stud yakında öğrenilecek geçerli kanıt bulunamadı.")
+        safeUpdateUIStatus("30 stud yakında öğrenilecek geçerli kanıt bulunamadı.")
         return
     end
 
@@ -5795,13 +4653,14 @@ local function learnNearbyEvidences()
             State.ForceWhitelistObjects[item.Anchor] = true
             State.TempBlacklist[item.Root] = nil
             State.CollectedCache[item.Root] = nil
+            State.CountedEvidenceObjects[item.Root] = nil
             State.AI.FailCounts[item.Root] = nil
 
-            if not genericNames[rLower] and #rLower >= 2 then
+            if not isGenericObjectName(rLower) and #rLower >= 2 then
                 State.LearnedEvidenceNames[rLower] = true
                 DetectiveAI.ReinforceFeature("Name", rLower, 0.30)
             end
-            if not genericNames[aLower] and #aLower >= 2 then
+            if not isGenericObjectName(aLower) and #aLower >= 2 then
                 State.LearnedEvidenceNames[aLower] = true
                 DetectiveAI.ReinforceFeature("Name", aLower, 0.25)
             end
@@ -5820,7 +4679,7 @@ local function learnNearbyEvidences()
             if item.Prompt then
                 local objTxt = string.lower(item.Prompt.ObjectText or "")
                 local actTxt = string.lower(item.Prompt.ActionText or "")
-                if #objTxt >= 3 and not genericNames[objTxt] then
+                if #objTxt >= 3 and not isGenericObjectName(objTxt) then
                     State.LearnedPromptTexts[objTxt] = true
                     DetectiveAI.ReinforceFeature("Prompt", objTxt, 0.30)
                 end
@@ -5841,21 +4700,23 @@ local function learnNearbyEvidences()
         end
     end
 
-    updateUIStatus(string.format("AI Öğrendi: %s (Mesh: %d)", table.concat(learnedNamesList, ", "), meshCount))
+    safeUpdateUIStatus(string.format("AI Öğrendi: %s (Mesh: %d)", table.concat(learnedNamesList, ", "), meshCount))
 end
 
 -- ==========================================
--- 8. PART 2: KANIT DEĞERLENDİRME, TARAMA VE TOPLAMA
+-- 8. KANIT DEĞERLENDİRME, HİBRİT TARAMA VE SIKI DOĞRULAMALI TOPLAMA
 -- ==========================================
 local function evaluateEvidenceCandidate(interactObj)
     if not interactObj or not interactObj.Parent then return nil, nil end
 
     if interactObj:IsA("ProximityPrompt") then
-        if not interactObj.Enabled or safeIsDepositPrompt(interactObj, true) then
+        if not interactObj.Enabled or safeIsDepositPrompt(interactObj, false) then
             return nil, nil
         end
     elseif interactObj:IsA("ClickDetector") then
-        if interactObj.MaxActivationDistance <= 0 then return nil, nil end
+        if interactObj.MaxActivationDistance <= 0 or safeIsDepositPrompt(interactObj, false) then
+            return nil, nil
+        end
     end
 
     local rootTarget, anchorPart = resolveEvidenceRoot(interactObj)
@@ -5921,7 +4782,7 @@ local function scanForActiveEvidences(centerPos, maxRadius)
     DetectiveAI.EnsureInteractiveRegistry()
     DetectiveAI.PruneExpiredAlerts()
 
-    local character, rootPart = getCharacterParts()
+    local _, rootPart = getCharacterParts()
     local refPos = centerPos or (rootPart and rootPart.Position) or Vector3.zero
 
     local results = {}
@@ -5933,7 +4794,28 @@ local function scanForActiveEvidences(centerPos, maxRadius)
         if inst and inst.Parent and not addedInteractive[inst] and isInteractableClass(inst) then
             if not isPlayerCharacterDescendant(inst) then
                 addedInteractive[inst] = true
+                State.AI.InteractiveRegistry[inst] = true
                 table.insert(candidateInteractives, inst)
+            end
+        end
+    end
+
+    local function scanSpatialAround(pos, radius)
+        local nearbyParts = getNearbyPartsSafe(pos, radius)
+        local inspectedModels = {}
+        for _, part in ipairs(nearbyParts) do
+            if part and part.Parent and not isPlayerCharacterDescendant(part) then
+                collectPartInteractives(part, queueInteractive)
+                local model = part:FindFirstAncestorOfClass("Model")
+                if model and model ~= Workspace and not inspectedModels[model] then
+                    inspectedModels[model] = true
+                    local ok, extSize = pcall(function() return model:GetExtentsSize() end)
+                    if ok and extSize and extSize.Magnitude <= AI_CONFIG.MaxModelScanSize then
+                        for _, desc in ipairs(model:GetDescendants()) do
+                            queueInteractive(desc)
+                        end
+                    end
+                end
             end
         end
     end
@@ -5951,36 +4833,18 @@ local function scanForActiveEvidences(centerPos, maxRadius)
     end
 
     if centerPos and maxRadius and maxRadius <= SCAN_CONFIG.LocalSpatialThreshold then
-        local overlapParams = OverlapParams.new()
-        overlapParams.FilterType = Enum.RaycastFilterType.Exclude
-        overlapParams.FilterDescendantsInstances = character and { character } or {}
-
-        local nearbyParts = Workspace:GetPartBoundsInRadius(centerPos, maxRadius, overlapParams)
-        local inspectedModels = {}
-
-        for _, part in ipairs(nearbyParts) do
-            if part and part.Parent and not isPlayerCharacterDescendant(part) then
-                collectPartInteractives(part, queueInteractive)
-
-                local model = part:FindFirstAncestorOfClass("Model")
-                if model and model ~= Workspace and not inspectedModels[model] then
-                    inspectedModels[model] = true
-                    local ok, extSize = pcall(function() return model:GetExtentsSize() end)
-                    if ok and extSize and extSize.Magnitude <= AI_CONFIG.MaxModelScanSize then
-                        for _, desc in ipairs(model:GetDescendants()) do
-                            queueInteractive(desc)
-                        end
-                    end
-                end
-            end
-        end
+        scanSpatialAround(centerPos, maxRadius)
     else
+        -- Global taramada hem InteractiveRegistry hem de oyuncunun yakın çevresi taranır (StreamingEnabled koruması)
         for inst in pairs(State.AI.InteractiveRegistry) do
             if inst and inst.Parent then
                 queueInteractive(inst)
             else
                 State.AI.InteractiveRegistry[inst] = nil
             end
+        end
+        if rootPart then
+            scanSpatialAround(rootPart.Position, 95)
         end
     end
 
@@ -6032,18 +4896,25 @@ local function scanForActiveEvidences(centerPos, maxRadius)
 end
 
 local function triggerAndVerifyEvidence(evInfo)
-    local _, rootPart = getCharacterParts()
+    local character, rootPart = getCharacterParts()
     if not rootPart or not evInfo or not evInfo.Object or not evInfo.Object.Parent then
-        return false
+        return false, "InvalidTarget"
     end
 
     local interact = evInfo.Interact
-    if not interact or not interact.Parent then return false end
+    if not interact or not interact.Parent then return false, "NoInteract" end
 
     local backpack = LocalPlayer and LocalPlayer:FindFirstChildOfClass("Backpack")
     local prevGuiCount = getBackpackGuiCount()
     local prevBackpackCount = backpack and #backpack:GetChildren() or nil
+    local prevCharTools = 0
+    if character then
+        for _, c in ipairs(character:GetChildren()) do
+            if c:IsA("Tool") then prevCharTools += 1 end
+        end
+    end
 
+    local promptFired = false
     local verified = false
     local verifyReason = nil
     local connections = {}
@@ -6070,9 +4941,10 @@ local function triggerAndVerifyEvidence(evInfo)
             if not newParent then markVerified("InteractRemoved") end
         end))
         if interact:IsA("ProximityPrompt") then
+            -- Triggered tek başına doğrulama DEĞİLDİR; yalnızca etkileşimin ateşlendiğini bildirir
             table.insert(connections, interact.Triggered:Connect(function(triggerPlayer)
                 if not LocalPlayer or triggerPlayer == LocalPlayer then
-                    markVerified("PromptTriggered")
+                    promptFired = true
                 end
             end))
             table.insert(connections, interact:GetPropertyChangedSignal("Enabled"):Connect(function()
@@ -6084,18 +4956,33 @@ local function triggerAndVerifyEvidence(evInfo)
                 markVerified("BackpackItemAdded")
             end))
         end
+        if character then
+            table.insert(connections, character.ChildAdded:Connect(function(child)
+                if child:IsA("Tool") then markVerified("CharToolAdded") end
+            end))
+        end
     end)
 
     local function checkVerifiedNow()
-        if verified then return true end
         local newGuiCount = getBackpackGuiCount()
-        if prevGuiCount and newGuiCount and newGuiCount > prevGuiCount then
+        if prevGuiCount ~= nil and newGuiCount ~= nil and newGuiCount > prevGuiCount then
             markVerified("GuiCountIncreased")
             return true
         end
+        if verified then return true end
         if backpack and prevBackpackCount and #backpack:GetChildren() > prevBackpackCount then
             markVerified("BackpackCountIncreased")
             return true
+        end
+        if character then
+            local curTools = 0
+            for _, c in ipairs(character:GetChildren()) do
+                if c:IsA("Tool") then curTools += 1 end
+            end
+            if curTools > prevCharTools then
+                markVerified("CharToolIncreased")
+                return true
+            end
         end
         if not interact.Parent or (interact:IsA("ProximityPrompt") and not interact.Enabled) then
             markVerified("InteractGoneOrDisabled")
@@ -6141,6 +5028,10 @@ local function triggerAndVerifyEvidence(evInfo)
                 stats.FireSuccess += 1
                 return true
             end
+            if promptFired and waitForVerification(0.28) then
+                stats.FireSuccess += 1
+                return true
+            end
             stats.FireFail += 1
             return false
         end
@@ -6148,10 +5039,10 @@ local function triggerAndVerifyEvidence(evInfo)
         local function tryHoldPrompt()
             if not interact.Parent or not interact.Enabled then return false end
             pcall(function() interact:InputHoldBegin() end)
-            local holdWait = holdTime > 0 and (holdTime + 0.14) or 0.12
+            local holdWait = holdTime > 0 and (holdTime + 0.16) or 0.15
             local earlyOk = waitForVerification(holdWait)
             pcall(function() interact:InputHoldEnd() end)
-            if earlyOk or waitForVerification(0.22) then
+            if earlyOk or waitForVerification(0.28) then
                 stats.HoldSuccess += 1
                 return true
             end
@@ -6199,23 +5090,35 @@ local function triggerAndVerifyEvidence(evInfo)
     end
 
     if not verified then
-        waitForVerification(0.15)
+        waitForVerification(0.18)
+    end
+
+    -- Eğer HUD sayacı varsa ve nesne yok oldu ama HUD artmadıysa kısa bir replikasyon payı bekle
+    if verified and prevGuiCount ~= nil and verifyReason ~= "GuiCountIncreased" then
+        local waitEnd = os.clock() + 0.25
+        while os.clock() < waitEnd do
+            local gNow = getBackpackGuiCount()
+            if gNow ~= nil and gNow > prevGuiCount then
+                verifyReason = "GuiCountIncreased"
+                break
+            end
+            task.wait(0.04)
+        end
     end
 
     cleanupConnections()
     DetectiveAI.RecordInteractionOutcome(evInfo, verified, verifyReason)
-    return verified
+    return verified, verifyReason
 end
 
 -- ==========================================
 -- 9. KİLİTLENMEZ & HATA KORUMALI ANA DEVRİYE MOTORU
--- (Cooldown hata zincirinden tamamen izole + AI UCB1 entegre)
 -- ==========================================
 do
     local lastPatrolToggleAt = 0
 
     local function setPatrolButtonUI(running)
-        if UI.ToggleBtn and UI.ToggleBtn.Parent then
+        if UI and UI.ToggleBtn and UI.ToggleBtn.Parent then
             if running then
                 UI.ToggleBtn.Text = "DEVRİYEYİ DURDUR"
                 UI.ToggleBtn.BackgroundColor3 = Color3.fromRGB(205, 55, 75)
@@ -6224,16 +5127,24 @@ do
                 UI.ToggleBtn.BackgroundColor3 = Color3.fromRGB(44, 168, 96)
             end
         end
-        updateFloatingIndicator()
+        safeUpdateFloatingIndicator()
+    end
+
+    local function isPatrolAlive(myToken)
+        return genv.AutoDetective == true
+            and State.PatrolToken == myToken
+            and State.SessionToken == CURRENT_SESSION_TOKEN
     end
 
     local function collectSingleEvidence(targetEv, myToken)
         if not targetEv or not targetEv.Object or not targetEv.Object.Parent then return false end
-        if not (genv.AutoDetective and State.PatrolToken == myToken) then return false end
+        if not isPatrolAlive(myToken) then return false end
 
-        updateUIStatus("Kanıt alınıyor: " .. targetEv.Object.Name)
-        local arrived = moveToCFrame(targetEv.CFrame)
-        if not (genv.AutoDetective and State.PatrolToken == myToken) then return false end
+        safeUpdateUIStatus("Kanıt alınıyor: " .. targetEv.Object.Name)
+        local arrived = moveToCFrame(targetEv.CFrame, nil, function()
+            return isPatrolAlive(myToken)
+        end)
+        if not isPatrolAlive(myToken) then return false end
 
         if not arrived then
             DetectiveAI.RecordInteractionOutcome(targetEv, false, "MoveFailed")
@@ -6246,12 +5157,15 @@ do
 
         task.wait(0.12)
         local collected = false
+        local verifyReason = nil
         local retries = math.max(tonumber(CONFIG.RetryInteractCount) or 3, 1)
 
         for _ = 1, retries do
-            if not (genv.AutoDetective and State.PatrolToken == myToken) then break end
-            if triggerAndVerifyEvidence(targetEv) then
+            if not isPatrolAlive(myToken) then break end
+            local okVerify, reason = triggerAndVerifyEvidence(targetEv)
+            if okVerify then
                 collected = true
+                verifyReason = reason
                 break
             end
             task.wait(0.12)
@@ -6260,12 +5174,8 @@ do
         State.IsMovingOrInteracting = false
 
         if collected then
-            local realGuiCount = getBackpackGuiCount()
-            if realGuiCount then
-                updateUICounter(realGuiCount)
-            else
-                updateUICounter(State.CurrentCollected + 1)
-            end
+            local newCount, targetMax = State.EvidenceCounter.RegisterVerified(targetEv.Object, verifyReason)
+            safeUpdateUIStatus(string.format("Doğrulandı (%d/%d): %s", newCount, targetMax or CONFIG.TargetEvidenceCount, targetEv.Object.Name))
         end
 
         return collected
@@ -6286,9 +5196,7 @@ do
         restoreCharacterCollision()
         setPatrolButtonUI(false)
 
-        if reasonText then
-            updateUIStatus(reasonText)
-        end
+        if reasonText then safeUpdateUIStatus(reasonText) end
 
         local oldThread = State.PatrolThread
         State.PatrolThread = nil
@@ -6298,12 +5206,10 @@ do
     end
 
     function State.PatrolEngine.Start()
-        -- Cooldown çalışıyorsa temiz kapat
         if State.CooldownRefreshing and State.CooldownEngine and State.CooldownEngine.Stop then
             State.CooldownEngine.Stop(nil)
         end
 
-        -- Önceki olası takılı thread'i iptal et
         local oldThread = State.PatrolThread
         State.PatrolThread = nil
         if oldThread and oldThread ~= coroutine.running() then
@@ -6315,30 +5221,30 @@ do
         genv.AutoDetective = true
         State.LoopRunning = true
         setPatrolButtonUI(true)
-        updateUIStatus("Devriye başlatılıyor...")
+        safeUpdateUIStatus("Devriye başlatılıyor...")
 
         State.PatrolThread = task.spawn(function()
             local consecutiveErrors = 0
 
-            while genv.AutoDetective and State.PatrolToken == myToken do
+            while isPatrolAlive(myToken) do
                 local okTick, tickErr = pcall(function()
                     local _, rootPart = getCharacterParts()
                     if not rootPart then
-                        updateUIStatus("Karakter bekleniyor...")
+                        safeUpdateUIStatus("Karakter bekleniyor...")
                         task.wait(0.5)
                         return
                     end
 
-                    syncBackpackGuiCounter()
+                    local currentCount, targetCount = syncBackpackGuiCounter()
 
-                    if State.CurrentCollected >= (CONFIG.TargetEvidenceCount or 5) then
-                        updateUIStatus("Hedef kanıt tamamlandı, tekneye teslim ediliyor...")
-                        safeDepositEvidenceAtBoat()
+                    if currentCount >= (targetCount or CONFIG.TargetEvidenceCount or 5) then
+                        safeUpdateUIStatus("Hedef kanıt tamamlandı, tekneye teslim ediliyor...")
+                        safeDepositEvidenceAtBoat(true)
                         task.wait(0.8)
                         return
                     end
 
-                    -- 1) Öncelikli aktif kanıt kontrolü
+                    -- 1) Öncelikli aktif kanıt kontrolü (global + yakın çevre)
                     local activeList = scanForActiveEvidences(nil, nil)
                     if #activeList > 0 then
                         collectSingleEvidence(activeList[1], myToken)
@@ -6346,10 +5252,10 @@ do
                         return
                     end
 
-                    -- 2) Oda listesi boşsa güvenli oluştur veya taramanın bitmesini bekle
+                    -- 2) Oda listesi boşsa oluştur
                     if #State.PatrolZones == 0 then
                         if State.AI.IsBuildingZones then
-                            updateUIStatus("Oda taraması tamamlanıyor...")
+                            safeUpdateUIStatus("Oda taraması tamamlanıyor...")
                             task.wait(0.3)
                             return
                         else
@@ -6357,9 +5263,10 @@ do
                         end
                     end
 
-                    -- 3) AI UCB1 + Isı Yayılımı ile sıradaki en verimli odayı seç
+                    -- 3) AI UCB1 + Isı Yayılımı ile sıradaki odaya devriye
                     if #State.PatrolZones > 0 then
-                        local boatPos = (BoatMemory and BoatMemory.DepositCFrame) and BoatMemory.DepositCFrame.Position or nil
+                        local liveBoatCF = State.BoatEngine.GetLiveDepositCFrame()
+                        local boatPos = liveBoatCF and liveBoatCF.Position or nil
                         local zone = DetectiveAI.SelectNextPatrolZone(
                             rootPart.Position,
                             boatPos,
@@ -6374,26 +5281,34 @@ do
                             State.CurrentZoneIndex += 1
                         end
 
-                        updateUIZone(string.format("AI Devriye: %s (%d oda)", zone.Name, #State.PatrolZones))
-                        updateUIStatus("Oda taranıyor: " .. zone.Name)
+                        safeUpdateUIZone(string.format("AI Devriye: %s (%d oda)", zone.Name, #State.PatrolZones))
+                        safeUpdateUIStatus("Oda taranıyor: " .. zone.Name)
 
-                        local arrived = DetectiveAI.MoveToZone(zone)
+                        local arrived = DetectiveAI.MoveToZone(zone, nil, function()
+                            return isPatrolAlive(myToken)
+                        end)
                         State.IsMovingOrInteracting = false
-                        if not (genv.AutoDetective and State.PatrolToken == myToken) then return end
+                        if not isPatrolAlive(myToken) then return end
 
                         if arrived then
-                            task.wait(0.42)
+                            task.wait(0.38)
                             local roomEvidences = scanForActiveEvidences(zone.Position, CONFIG.ZoneScanRadius or 65)
                             DetectiveAI.RecordZoneVisit(zone, #roomEvidences)
 
-                            if #roomEvidences > 0 then
-                                updateUIStatus("Odada kanıt bulundu: " .. roomEvidences[1].Object.Name)
-                                collectSingleEvidence(roomEvidences[1], myToken)
+                            for _, ev in ipairs(roomEvidences) do
+                                if not isPatrolAlive(myToken) then break end
+                                local cNow, cTarget = syncBackpackGuiCounter()
+                                if cNow >= (cTarget or CONFIG.TargetEvidenceCount or 5) then
+                                    break
+                                end
+                                safeUpdateUIStatus("Odada kanıt bulundu: " .. ev.Object.Name)
+                                collectSingleEvidence(ev, myToken)
+                                task.wait(0.14)
                             end
                         end
                     else
                         State.IsMovingOrInteracting = false
-                        updateUIStatus("Kanıt ve oda bekleniyor...")
+                        safeUpdateUIStatus("Kanıt ve oda bekleniyor...")
                         task.wait(0.6)
                     end
                 end)
@@ -6403,7 +5318,7 @@ do
                     warn("[PatrolLoop] Kurtarılan hata:", tickErr)
                     State.IsMovingOrInteracting = false
                     restoreCharacterCollision()
-                    updateUIStatus("Hata toparlandı, devam ediliyor...")
+                    safeUpdateUIStatus("Hata toparlandı, devam ediliyor...")
                     task.wait(math.min(0.4 * consecutiveErrors, 2.0))
                 else
                     consecutiveErrors = 0
@@ -6411,7 +5326,6 @@ do
                 end
             end
 
-            -- Sadece bu token hâlâ güncel ise durumu kapat (yeni başlatılan döngüyü ezmez)
             if State.PatrolToken == myToken then
                 State.LoopRunning = false
                 State.PatrolThread = nil
@@ -6422,7 +5336,7 @@ do
                     State.ActiveTween = nil
                 end
                 setPatrolButtonUI(false)
-                updateUIStatus("Durduruldu.")
+                safeUpdateUIStatus("Durduruldu.")
             end
         end)
     end
@@ -6441,550 +5355,21 @@ do
 end
 
 -- ==========================================
--- 10. OTURUM AÇILIŞI: AI HAFIZA YÜKLEME
+-- 10. GLOBAL UYUMLULUK BAĞLANTILARI VE OTURUM AÇILIŞI
 -- ==========================================
+isDepositPrompt = State.BoatEngine.IsDepositPrompt
+scanAndMemorizeBoatDeposit = State.BoatEngine.ScanBoat
+verifyBoatDeposit = State.BoatEngine.VerifyBoat
+goToBoat = State.BoatEngine.GoToBoat
+depositEvidenceAtBoat = State.BoatEngine.DepositAtBoat
+sealManualBoatDepositPoint = State.BoatEngine.SealManualPoint
+_G.syncBackpackGuiCounter = syncBackpackGuiCounter
+
 task.spawn(function()
     DetectiveAI.LoadMemoryFromStorage()
+    syncBackpackGuiCounter()
+    buildPatrolZones()
 end)
-
--- ==========================================
--- AKILLI TEKNE & DEPOSIT BÖLGESİ MODELLEME
--- ==========================================
-local function isBlockedBoatPrompt(prompt)
-    if not prompt or not prompt.Parent then return true end
-    if prompt.Parent:IsA("Seat") or prompt.Parent:IsA("VehicleSeat") then
-        return true
-    end
-    local combined = string.lower(
-        (prompt.ActionText or "") .. " " ..
-        (prompt.ObjectText or "") .. " " ..
-        (prompt.Name or "") .. " " ..
-        (prompt.Parent.Name or "")
-    )
-    return matchesKeyword(combined, CONFIG.BoatBlockedKeywords)
-end
-
-local function isDepositPrompt(prompt, allowDisabled)
-    if not prompt or not prompt:IsA("ProximityPrompt") then
-        return false
-    end
-    if not allowDisabled and not prompt.Enabled then
-        return false
-    end
-    if isBlockedBoatPrompt(prompt) then
-        return false
-    end
-    local fullText = string.lower(
-        (prompt.ActionText or "") .. " " ..
-        (prompt.ObjectText or "") .. " " ..
-        (prompt.Name or "") .. " " ..
-        (prompt.Parent and prompt.Parent.Name or "")
-    )
-    return matchesKeyword(fullText, CONFIG.DepositKeywords)
-end
-
-local function findBoatModelFor(instance)
-    local current = instance
-    while current and current ~= Workspace do
-        if current:IsA("Model") and matchesKeyword(current.Name, CONFIG.BoatNames) then
-            return current
-        end
-        current = current.Parent
-    end
-    return nil
-end
-
-local function detectBoatUnderPlayer()
-    local character, rootPart = getCharacterParts()
-    if not character or not rootPart then return nil, nil end
-
-    local params = RaycastParams.new()
-    params.FilterType = Enum.RaycastFilterType.Exclude
-    params.FilterDescendantsInstances = { character }
-
-    local hit = Workspace:Raycast(rootPart.Position, Vector3.new(0, -25, 0), params)
-    if hit and hit.Instance then
-        local named = findBoatModelFor(hit.Instance)
-        if named then
-            return named, hit.Instance
-        end
-        local model = hit.Instance:FindFirstAncestorOfClass("Model")
-        if model and model ~= Workspace then
-            local ok, size = pcall(function() return model:GetExtentsSize() end)
-            if ok and size and size.X < 150 and size.Z < 150 then
-                return model, hit.Instance
-            end
-        end
-        if hit.Instance.Size.X < 150 and hit.Instance.Size.Z < 150 then
-            return hit.Instance, hit.Instance
-        end
-    end
-    return nil, nil
-end
-
-local function findBoatModelInWorkspace()
-    if BoatMemory.BoatModel and BoatMemory.BoatModel.Parent then
-        return BoatMemory.BoatModel
-    end
-
-    local bestBoat = nil
-    local bestScore = -1
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if (obj:IsA("Model") or obj:IsA("Folder")) and not isPlayerCharacterDescendant(obj) then
-            if matchesKeyword(obj.Name, CONFIG.BoatNames) and getTargetCFrame(obj) then
-                local score = 10
-                if obj:FindFirstChildWhichIsA("VehicleSeat", true) or obj:FindFirstChildWhichIsA("Seat", true) then
-                    score = score + 20
-                end
-                if matchesKeyword(obj.Name, {"boat", "tekne", "ship", "gemi", "vessel", "coastguard"}) then
-                    score = score + 15
-                end
-                if score > bestScore then
-                    bestScore = score
-                    bestBoat = obj
-                end
-            end
-        end
-    end
-    if bestBoat then
-        BoatMemory.BoatModel = bestBoat
-        return bestBoat
-    end
-
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if obj:IsA("VehicleSeat") and not isPlayerCharacterDescendant(obj) then
-            local model = obj:FindFirstAncestorOfClass("Model")
-            if model and model ~= Workspace then
-                BoatMemory.BoatModel = model
-                return model
-            end
-        end
-    end
-
-    local underModel = detectBoatUnderPlayer()
-    if underModel then
-        BoatMemory.BoatModel = underModel
-        return underModel
-    end
-
-    return nil
-end
-
-local function saveDepositToMemory(prompt, cf, boatModel, isVerified, isManualLock, touchPart)
-    local bModel = boatModel or (prompt and findBoatModelFor(prompt)) or findBoatModelInWorkspace()
-    BoatMemory.DepositPrompt = prompt or BoatMemory.DepositPrompt
-    BoatMemory.DepositPart = (prompt and prompt.Parent) or BoatMemory.DepositPart
-    BoatMemory.DepositTouchPart = touchPart or BoatMemory.DepositTouchPart
-    BoatMemory.DepositCFrame = cf
-    BoatMemory.BoatModel = bModel
-    BoatMemory.Verified = isVerified or BoatMemory.Verified
-    if isManualLock ~= nil then
-        BoatMemory.ManualLocked = isManualLock
-    end
-
-    if bModel and cf then
-        local bCF = getTargetCFrame(bModel)
-        if bCF then
-            BoatMemory.RelativeOffset = bCF:ToObjectSpace(cf)
-        end
-    end
-end
-
-local function findNearbyDepositCandidates(centerPos, radius)
-    local foundPrompt = nil
-    local foundTouch = nil
-    local bestPromptDist = radius
-    local bestTouchDist = radius
-
-    for _, desc in ipairs(Workspace:GetDescendants()) do
-        if not isPlayerCharacterDescendant(desc) then
-            if desc:IsA("ProximityPrompt") and not isBlockedBoatPrompt(desc) then
-                local pCF = getTargetCFrame(desc.Parent)
-                if pCF then
-                    local d = (pCF.Position - centerPos).Magnitude
-                    if d < bestPromptDist then
-                        if isDepositPrompt(desc, true) then
-                            bestPromptDist = d
-                            foundPrompt = desc
-                        elseif not foundPrompt and d <= 14 then
-                            local combined = string.lower((desc.ActionText or "") .. " " .. (desc.ObjectText or "") .. " " .. desc.Parent.Name)
-                            if not matchesKeyword(combined, {"collect", "take", "pick", "al", "topla"}) then
-                                bestPromptDist = d
-                                foundPrompt = desc
-                            end
-                        end
-                    end
-                end
-            elseif desc:IsA("TouchTransmitter") and desc.Parent and desc.Parent:IsA("BasePart") then
-                if not desc.Parent:IsA("Seat") and not desc.Parent:IsA("VehicleSeat") then
-                    local d = (desc.Parent.Position - centerPos).Magnitude
-                    if d < bestTouchDist then
-                        bestTouchDist = d
-                        foundTouch = desc.Parent
-                    end
-                end
-            end
-        end
-    end
-
-    return foundPrompt, foundTouch
-end
-
-local function sealManualBoatDepositPoint()
-    local _, rootPart = getCharacterParts()
-    if not rootPart then
-        updateUIStatus("Karakter bulunamadı, nokta kaydedilemedi.")
-        return
-    end
-
-    local standCF = rootPart.CFrame
-    local boatModel = detectBoatUnderPlayer() or findBoatModelInWorkspace()
-    local nearPrompt, nearTouch = findNearbyDepositCandidates(rootPart.Position, 24)
-
-    BoatMemory.DepositPrompt = nearPrompt
-    BoatMemory.DepositPart = nearPrompt and nearPrompt.Parent or nil
-    BoatMemory.DepositTouchPart = nearTouch
-    BoatMemory.RelativeOffset = nil
-    saveDepositToMemory(nearPrompt, standCF, boatModel, true, true, nearTouch)
-
-    SaveBoatBtn.BackgroundColor3 = Color3.fromRGB(38, 165, 110)
-    SaveBoatBtn.Text = "Tekne Konumu Kaydedildi [Güncelle]"
-
-    local boatName = boatModel and boatModel.Name or "Sabit Konum"
-    updateUIZone(string.format("%d Oda | Tekne: Kayıtlı (%s)", #State.PatrolZones, boatName))
-    updateUIStatus("Deposit Evidence noktası başarıyla kaydedildi!")
-end
-
-local function getSmartBoatSternProbePoints(boatModel)
-    local points = {}
-    if not boatModel or not boatModel.Parent then return points end
-
-    local boatCF = getTargetCFrame(boatModel)
-    if not boatCF then return points end
-
-    if BoatMemory.RelativeOffset then
-        table.insert(points, boatCF * BoatMemory.RelativeOffset)
-    end
-
-    for _, desc in ipairs(Workspace:GetDescendants()) do
-        if not isPlayerCharacterDescendant(desc) then
-            if desc:IsA("ProximityPrompt") and isDepositPrompt(desc, true) then
-                local pCF = getTargetCFrame(desc.Parent)
-                if pCF then
-                    table.insert(points, 1, pCF + Vector3.new(0, 1.5, 0))
-                end
-            elseif desc:IsA("BasePart") and desc.Parent and not desc:IsA("Seat") and not desc:IsA("VehicleSeat") then
-                local d = (desc.Position - boatCF.Position).Magnitude
-                if d <= 50 then
-                    local lowerName = string.lower(desc.Name)
-                    local hasTouch = desc:FindFirstChildOfClass("TouchTransmitter") ~= nil
-                    local hasGui = desc:FindFirstChildOfClass("BillboardGui") ~= nil or desc:FindFirstChildOfClass("SurfaceGui") ~= nil
-                    if hasTouch or hasGui or matchesKeyword(lowerName, {"deposit", "evidence", "deliver", "zone", "pad", "circle", "stern", "back", "rear", "trigger", "area"}) then
-                        table.insert(points, desc.CFrame + Vector3.new(0, 2, 0))
-                    end
-                end
-            end
-        end
-    end
-
-    if boatModel:IsA("Model") then
-        local ok, boxCF, boxSize = pcall(function() return boatModel:GetBoundingBox() end)
-        if ok and boxCF and boxSize then
-            local deckY = boxCF.Position.Y + math.min(boxSize.Y * 0.25, 3.5)
-            local centerDeck = Vector3.new(boxCF.Position.X, deckY, boxCF.Position.Z)
-
-            local longAxisVec
-            local halfLen
-            if boxSize.Z >= boxSize.X then
-                longAxisVec = boxCF.LookVector
-                halfLen = boxSize.Z * 0.38
-            else
-                longAxisVec = boxCF.RightVector
-                halfLen = boxSize.X * 0.38
-            end
-
-            local endA = centerDeck + (longAxisVec * halfLen)
-            local endB = centerDeck - (longAxisVec * halfLen)
-
-            local helm = boatModel:FindFirstChildWhichIsA("VehicleSeat", true) or boatModel:FindFirstChildWhichIsA("Seat", true)
-            if helm then
-                local distA = (endA - helm.Position).Magnitude
-                local distB = (endB - helm.Position).Magnitude
-                local sternPos = (distA >= distB) and endA or endB
-                local bowPos = (distA >= distB) and endB or endA
-                local midSternPos = centerDeck:Lerp(sternPos, 0.55)
-
-                table.insert(points, CFrame.new(sternPos))
-                table.insert(points, CFrame.new(midSternPos))
-                table.insert(points, CFrame.new(centerDeck))
-                table.insert(points, CFrame.new(bowPos))
-            else
-                table.insert(points, CFrame.new(endB))
-                table.insert(points, CFrame.new(endA))
-                table.insert(points, CFrame.new(centerDeck))
-            end
-        end
-    end
-
-    local filtered = {}
-    for _, cf in ipairs(points) do
-        local tooClose = false
-        for _, existing in ipairs(filtered) do
-            if (existing.Position - cf.Position).Magnitude < 3.5 then
-                tooClose = true
-                break
-            end
-        end
-        if not tooClose then
-            table.insert(filtered, cf)
-        end
-    end
-
-    return filtered
-end
-
-local function scanAndMemorizeBoatDeposit()
-    if BoatMemory.ManualLocked then
-        if BoatMemory.BoatModel and BoatMemory.BoatModel.Parent and BoatMemory.RelativeOffset then
-            local liveBoatCF = getTargetCFrame(BoatMemory.BoatModel)
-            if liveBoatCF then
-                local liveCF = liveBoatCF * BoatMemory.RelativeOffset
-                BoatMemory.DepositCFrame = liveCF
-                local p, t = findNearbyDepositCandidates(liveCF.Position, 20)
-                if p then BoatMemory.DepositPrompt = p end
-                if t then BoatMemory.DepositTouchPart = t end
-                return { Prompt = BoatMemory.DepositPrompt, TouchPart = BoatMemory.DepositTouchPart, CFrame = liveCF, BoatModel = BoatMemory.BoatModel }
-            end
-        elseif BoatMemory.DepositCFrame and (not BoatMemory.BoatModel or BoatMemory.BoatModel.Parent) then
-            local p, t = findNearbyDepositCandidates(BoatMemory.DepositCFrame.Position, 20)
-            if p then BoatMemory.DepositPrompt = p end
-            if t then BoatMemory.DepositTouchPart = t end
-            return { Prompt = BoatMemory.DepositPrompt, TouchPart = BoatMemory.DepositTouchPart, CFrame = BoatMemory.DepositCFrame, BoatModel = BoatMemory.BoatModel }
-        else
-            BoatMemory.ManualLocked = false
-            BoatMemory.Verified = false
-            BoatMemory.RelativeOffset = nil
-            SaveBoatBtn.BackgroundColor3 = Color3.fromRGB(32, 138, 150)
-            SaveBoatBtn.Text = "Tekne / Deposit Konumu Kaydet"
-        end
-    end
-
-    for _, obj in ipairs(Workspace:GetDescendants()) do
-        if not isPlayerCharacterDescendant(obj) and isDepositPrompt(obj, true) then
-            local cf = getTargetCFrame(obj.Parent)
-            if cf then
-                local boatModel = findBoatModelFor(obj)
-                saveDepositToMemory(obj, cf, boatModel, obj.Enabled, false, nil)
-                return { Prompt = obj, TouchPart = nil, CFrame = cf, BoatModel = boatModel }
-            end
-        end
-    end
-
-    local _, rootPart = getCharacterParts()
-    if rootPart then
-        local nearPrompt, nearTouch = findNearbyDepositCandidates(rootPart.Position, 22)
-        local underBoat = detectBoatUnderPlayer()
-        if nearPrompt or nearTouch or underBoat then
-            local targetCF = (nearPrompt and getTargetCFrame(nearPrompt.Parent))
-                or (nearTouch and nearTouch.CFrame)
-                or rootPart.CFrame
-            saveDepositToMemory(nearPrompt, targetCF, underBoat, true, false, nearTouch)
-            return { Prompt = nearPrompt, TouchPart = nearTouch, CFrame = targetCF, BoatModel = underBoat }
-        end
-    end
-
-    local boatModel = findBoatModelInWorkspace()
-    if boatModel then
-        local boatCF = getTargetCFrame(boatModel)
-        if boatCF then
-            local liveCF = (BoatMemory.RelativeOffset and (boatCF * BoatMemory.RelativeOffset))
-                or (BoatMemory.DepositPart and getTargetCFrame(BoatMemory.DepositPart))
-                or BoatMemory.DepositCFrame
-
-            if not liveCF then
-                local probes = getSmartBoatSternProbePoints(boatModel)
-                liveCF = probes[1] or (boatCF * CFrame.new(0, 2, 8))
-            end
-
-            saveDepositToMemory(BoatMemory.DepositPrompt, liveCF, boatModel, BoatMemory.Verified, false, BoatMemory.DepositTouchPart)
-            return { Prompt = BoatMemory.DepositPrompt, TouchPart = BoatMemory.DepositTouchPart, CFrame = liveCF, BoatModel = boatModel }
-        end
-    end
-
-    return nil
-end
-
-local function disableSeatsNear(centerPos, boatModel)
-    if boatModel then
-        for _, desc in ipairs(boatModel:GetDescendants()) do
-            if desc:IsA("Seat") or desc:IsA("VehicleSeat") then
-                pcall(function() desc.Disabled = true end)
-            end
-        end
-    end
-    if centerPos then
-        for _, desc in ipairs(Workspace:GetDescendants()) do
-            if (desc:IsA("Seat") or desc:IsA("VehicleSeat")) and (desc.Position - centerPos).Magnitude < 45 then
-                pcall(function() desc.Disabled = true end)
-            end
-        end
-    end
-end
-
-local function triggerDepositInteractions(targetCF, boatModel, keepExistingCoords)
-    local _, rootPart, humanoid = getCharacterParts()
-    if not rootPart then return false end
-    unseatCharacter(humanoid)
-
-    local interacted = false
-    local nearPrompt, nearTouch = findNearbyDepositCandidates(rootPart.Position, 24)
-    local promptToUse = (BoatMemory.DepositPrompt and BoatMemory.DepositPrompt.Parent and BoatMemory.DepositPrompt) or nearPrompt
-    local touchToUse = (BoatMemory.DepositTouchPart and BoatMemory.DepositTouchPart.Parent and BoatMemory.DepositTouchPart) or nearTouch
-
-    if promptToUse and promptToUse.Parent then
-        local pCF = getTargetCFrame(promptToUse.Parent)
-        if pCF and (rootPart.Position - pCF.Position).Magnitude <= math.max(promptToUse.MaxActivationDistance + 16, 26) then
-            rootPart.CFrame = getSafeLookCFrame(rootPart.Position, pCF.Position)
-            pcall(function()
-                promptToUse.Enabled = true
-                promptToUse.RequiresLineOfSight = false
-                promptToUse.MaxActivationDistance = math.max(promptToUse.MaxActivationDistance, 25)
-            end)
-            pcall(function()
-                if typeof(fireproximityprompt) == "function" then
-                    fireproximityprompt(promptToUse)
-                end
-            end)
-            pcall(function()
-                promptToUse:InputHoldBegin()
-                task.wait((promptToUse.HoldDuration or 0) + 0.18)
-                promptToUse:InputHoldEnd()
-            end)
-            interacted = true
-        end
-    end
-
-    if touchToUse and touchToUse.Parent and typeof(firetouchinterest) == "function" then
-        pcall(function()
-            firetouchinterest(rootPart, touchToUse, 0)
-            task.wait(0.12)
-            firetouchinterest(rootPart, touchToUse, 1)
-        end)
-        interacted = true
-    end
-
-    if interacted then
-        if not keepExistingCoords then
-            saveDepositToMemory(promptToUse, CFrame.new(rootPart.Position), boatModel, true, BoatMemory.ManualLocked, touchToUse)
-        else
-            BoatMemory.DepositPrompt = promptToUse
-            BoatMemory.DepositTouchPart = touchToUse
-        end
-    end
-
-    return interacted
-end
-
-local function depositEvidenceAtBoat()
-    updateUIStatus("Tekne Deposit noktasına gidiliyor...")
-    local _, rootPart, humanoid = getCharacterParts()
-    if not rootPart or not humanoid then return false end
-    unseatCharacter(humanoid)
-
-    local info = scanAndMemorizeBoatDeposit()
-    if not info or not info.CFrame then
-        updateUIStatus("Tekne bulunamadı! Tekneye gidip 'Tekne Konumu Kaydet'e basın.")
-        State.IsMovingOrInteracting = false
-        return false
-    end
-
-    local boatModel = info.BoatModel or findBoatModelInWorkspace()
-    disableSeatsNear(info.CFrame.Position, boatModel)
-
-    if BoatMemory.ManualLocked then
-        for attempt = 1, CONFIG.RetryInteractCount do
-            local freshInfo = scanAndMemorizeBoatDeposit()
-            local sealedCF = (freshInfo and freshInfo.CFrame) or info.CFrame
-
-            updateUIStatus(string.format("Kayıtlı Deposit noktasına gidiliyor (%d/%d)...", attempt, CONFIG.RetryInteractCount))
-            moveToCFrame(sealedCF, Vector3.new(0, 0.5, 0))
-
-            State.IsMovingOrInteracting = false
-            restoreCharacterCollision()
-            _, rootPart, humanoid = getCharacterParts()
-            if rootPart and humanoid then
-                unseatCharacter(humanoid)
-                pcall(function() humanoid:MoveTo(sealedCF.Position) end)
-            end
-            task.wait(0.35)
-
-            if triggerDepositInteractions(sealedCF, boatModel, true) then
-                task.wait(0.35)
-                updateUICounter(0)
-                table.clear(State.CollectedCache)
-                table.clear(State.TempBlacklist)
-                updateUIStatus("Kanıtlar tekneye teslim edildi!")
-                return true
-            end
-        end
-
-        State.IsMovingOrInteracting = false
-        updateUIStatus("Teslimat tetiklenemedi, tekrar deneniyor...")
-        return false
-    end
-
-    moveToCFrame(info.CFrame, Vector3.new(0, 1.0, 0))
-    State.IsMovingOrInteracting = false
-    restoreCharacterCollision()
-    task.wait(0.3)
-
-    if triggerDepositInteractions(info.CFrame, boatModel, false) then
-        task.wait(0.35)
-        updateUICounter(0)
-        table.clear(State.CollectedCache)
-        table.clear(State.TempBlacklist)
-        updateUIStatus("Kanıtlar tekneye teslim edildi!")
-        return true
-    end
-
-    local probePoints = getSmartBoatSternProbePoints(boatModel)
-    if #probePoints == 0 then
-        table.insert(probePoints, info.CFrame)
-    end
-
-    for attempt = 1, CONFIG.RetryInteractCount do
-        for idx, probeCF in ipairs(probePoints) do
-            _, rootPart, humanoid = getCharacterParts()
-            if not rootPart then break end
-            unseatCharacter(humanoid)
-            disableSeatsNear(probeCF.Position, boatModel)
-
-            updateUIStatus(string.format("Tekne güvertesi taranıyor (%d/%d)...", idx, #probePoints))
-            moveToCFrame(probeCF, Vector3.new(0, 1.0, 0))
-
-            State.IsMovingOrInteracting = false
-            restoreCharacterCollision()
-            if humanoid then
-                pcall(function() humanoid:MoveTo(probeCF.Position) end)
-            end
-            task.wait(0.35)
-
-            if triggerDepositInteractions(probeCF, boatModel, false) then
-                task.wait(0.35)
-                updateUICounter(0)
-                table.clear(State.CollectedCache)
-                table.clear(State.TempBlacklist)
-                updateUIStatus("Kanıtlar tekneye teslim edildi!")
-                return true
-            end
-        end
-        task.wait(0.2)
-    end
-
-    State.IsMovingOrInteracting = false
-    updateUIStatus("Deposit tetiklenemedi, tekrar deneniyor...")
-    return false
-end
 
 -- ==========================================
 -- BUTON BAĞLANTILARI (V5 - TAM GÜNCEL)
