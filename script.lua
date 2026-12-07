@@ -1421,39 +1421,52 @@ local function syncBackpackGuiCounter()
 end
 
 -- ==========================================
--- 4. TEKNE DOĞRULAMA, TEKNEYE GİTME VE TESLİMAT MOTORU (V6)
+-- 4. TEKNE DOĞRULAMA, ARKA KIÇ KONUMLANDIRMA VE TESLİMAT MOTORU (V7)
 -- ==========================================
 do
     local BOAT_KEYWORDS = {
-        "boat", "ship", "yacht", "raft", "ferry", "vessel", "jetski",
-        "dinghy", "detectiveboat", "coastguard", "tekne", "gemi",
+        "boat", "escapeboat", "detectiveboat", "policeboat", "patrolboat",
+        "rescueboat", "coastguard", "ship", "yacht", "raft", "ferry",
+        "vessel", "jetski", "dinghy", "tekne", "gemi",
     }
-    local DEPOSIT_KEYWORDS = {
-        "deposit", "deliver", "evidence", "place", "drop", "submit", "put",
-        "stash", "turn in", "dropoff", "crate", "box", "container", "bag",
-        "chest", "case", "kanit", "kanıt", "teslim",
+    local EXACT_DEPOSIT_KEYWORDS = {
+        "deposit evidence", "deposite evidence",
     }
     local STRICT_DEPOSIT_KEYWORDS = {
-        "deposit", "deliver", "turn in", "dropoff", "submit", "stash",
-        "place evidence", "drop evidence", "teslim", "bırak",
+        "deposit evidence", "deposite evidence", "deposit", "deposite",
+        "deliver evidence", "drop evidence", "place evidence", "put evidence",
+        "store evidence", "turn in", "dropoff", "teslim",
     }
     local REJECT_DEPOSIT_KEYWORDS = {
-        "sit", "drive", "steer", "pilot", "seat", "exit", "leave", "horn",
-        "light", "anchor", "open door", "close door", "lobby", "facility",
+        "boat drive", "boat passenger", "drive", "driver", "passenger",
+        "sit", "seat", "vehicleseat", "steer", "pilot", "ride", "board",
+        "enter", "exit", "leave", "horn", "light", "anchor", "otur", "sür",
+        "open door", "close door", "lobby", "facility",
     }
 
     local isDepositing = false
     local lastMapScanAt = 0
+    local watcherSessionToken = State.SessionToken
 
     local function hasKeyword(str, list)
-        if not str or str == "" then return false end
+        if not str or str == "" or type(list) ~= "table" then return false end
         local low = string.lower(tostring(str))
         for _, kw in ipairs(list) do
-            if string.find(low, kw, 1, true) then
+            if type(kw) == "string" and #kw > 0 and string.find(low, kw, 1, true) then
                 return true
             end
         end
         return false
+    end
+
+    local function flatDir(vec, fallback)
+        local f = Vector3.new(vec.X, 0, vec.Z)
+        if f.Magnitude > 0.01 then return f.Unit end
+        if fallback then
+            local fb = Vector3.new(fallback.X, 0, fallback.Z)
+            if fb.Magnitude > 0.01 then return fb.Unit end
+        end
+        return Vector3.new(0, 0, -1)
     end
 
     local function promptText(inst)
@@ -1464,6 +1477,42 @@ do
         return string.lower(inst.Name or "")
     end
 
+    local function isInsideSeat(inst)
+        local cur = inst
+        local depth = 0
+        while cur and cur ~= Workspace and depth < 6 do
+            depth += 1
+            if cur:IsA("Seat") or cur:IsA("VehicleSeat") then
+                return true
+            end
+            local lowName = string.lower(cur.Name or "")
+            if string.find(lowName, "seat", 1, true)
+                or string.find(lowName, "driver", 1, true)
+                or string.find(lowName, "passenger", 1, true) then
+                return true
+            end
+            cur = cur.Parent
+        end
+        return false
+    end
+
+    local function isBlockedBoatPrompt(inst)
+        if not inst or not inst.Parent then return true end
+        if isInsideSeat(inst) then return true end
+
+        local txt = promptText(inst)
+        local pName = inst.Parent and string.lower(inst.Parent.Name) or ""
+        local combined = txt .. " " .. pName
+
+        if hasKeyword(combined, REJECT_DEPOSIT_KEYWORDS) then
+            return true
+        end
+        if type(CONFIG.BoatBlockedKeywords) == "table" and matchesKeyword(combined, CONFIG.BoatBlockedKeywords) then
+            return true
+        end
+        return false
+    end
+
     local function findBoatModelFromPart(part)
         if not part or not part.Parent then return nil end
         local cur = part
@@ -1472,12 +1521,15 @@ do
         while cur and cur ~= Workspace and depth < 8 do
             depth += 1
             if cur:IsA("Model") and not Players:GetPlayerFromCharacter(cur) then
-                if hasKeyword(cur.Name, BOAT_KEYWORDS)
-                    or matchesKeyword(cur.Name, CONFIG.BoatNames)
-                    or cur:FindFirstChildWhichIsA("VehicleSeat", true) then
+                local lowName = string.lower(cur.Name)
+                if lowName == "boat" then
                     return cur
                 end
-                if not bestModel then
+                if hasKeyword(lowName, BOAT_KEYWORDS)
+                    or matchesKeyword(lowName, CONFIG.BoatNames)
+                    or cur:FindFirstChildWhichIsA("VehicleSeat", true) then
+                    bestModel = cur
+                elseif not bestModel then
                     bestModel = cur
                 end
             end
@@ -1492,56 +1544,139 @@ do
             return true
         end
         local m = findBoatModelFromPart(inst)
-        if m and (hasKeyword(m.Name, BOAT_KEYWORDS) or matchesKeyword(m.Name, CONFIG.BoatNames) or m:FindFirstChildWhichIsA("VehicleSeat", true)) then
-            return true
+        if m then
+            local lowName = string.lower(m.Name)
+            if lowName == "boat"
+                or hasKeyword(lowName, BOAT_KEYWORDS)
+                or matchesKeyword(lowName, CONFIG.BoatNames)
+                or m:FindFirstChildWhichIsA("VehicleSeat", true) then
+                return true
+            end
         end
         return false
     end
 
-    function State.BoatEngine.IsDepositPrompt(prompt, strict)
+    -- Yalnızca gerçek "Deposit Evidence" / teslimat etkileşimlerini onaylar (Drive/Passenger ASLA geçmez)
+    local function isStrictDepositEvidencePrompt(inst, requireEnabled)
+        if not inst or not inst.Parent then return false end
+        if not (inst:IsA("ProximityPrompt") or inst:IsA("ClickDetector")) then return false end
+        if requireEnabled then
+            if inst:IsA("ProximityPrompt") and not inst.Enabled then return false end
+            if inst:IsA("ClickDetector") and inst.MaxActivationDistance <= 0 then return false end
+        end
+        if isBlockedBoatPrompt(inst) then return false end
+
+        local txt = promptText(inst)
+        local pName = inst.Parent and string.lower(inst.Parent.Name) or ""
+        local combined = txt .. " " .. pName
+
+        if hasKeyword(combined, EXACT_DEPOSIT_KEYWORDS) then
+            return true, 200
+        end
+        if hasKeyword(combined, STRICT_DEPOSIT_KEYWORDS) then
+            return true, 120
+        end
+        if type(CONFIG.DepositKeywords) == "table" and matchesKeyword(combined, CONFIG.DepositKeywords) then
+            return true, 110
+        end
+        return false, 0
+    end
+
+    function State.BoatEngine.IsDepositPrompt(prompt, _strict)
         if not prompt or not prompt.Parent then return false end
         if not (prompt:IsA("ProximityPrompt") or prompt:IsA("ClickDetector")) then return false end
-        if prompt == BoatMemory.DepositPrompt then return true end
-
-        local pName = prompt.Parent and string.lower(prompt.Parent.Name) or ""
-        local combined = promptText(prompt) .. " " .. pName
-        if hasKeyword(combined, REJECT_DEPOSIT_KEYWORDS) then
-            return false
-        end
-
-        if hasKeyword(combined, STRICT_DEPOSIT_KEYWORDS) then
+        -- Kanıt tarayıcısının teknedeki Drive/Passenger/Deposit promptlarını kanıt sanmasını engelle
+        if isBlockedBoatPrompt(prompt) and isInstanceOnKnownBoat(prompt) then
             return true
         end
-
-        if isInstanceOnKnownBoat(prompt) then
-            if hasKeyword(combined, DEPOSIT_KEYWORDS) then
-                return true
-            end
-            if not strict then
-                return true
-            end
-        end
-
-        if not strict and hasKeyword(combined, DEPOSIT_KEYWORDS) and hasKeyword(combined, BOAT_KEYWORDS) then
-            return true
-        end
-
-        return false
+        local okDeposit = isStrictDepositEvidencePrompt(prompt, false)
+        return okDeposit == true
     end
 
     local function pickBoatReferencePart(model, fallbackPart)
         if model and model.Parent then
+            local vs = model:FindFirstChildWhichIsA("VehicleSeat", true)
+            if vs then return vs end
             if model.PrimaryPart and model.PrimaryPart:IsA("BasePart") then
                 return model.PrimaryPart
             end
-            local vs = model:FindFirstChildWhichIsA("VehicleSeat", true)
-            if vs then return vs end
             if fallbackPart and fallbackPart:IsA("BasePart") and fallbackPart:IsDescendantOf(model) then
                 return fallbackPart
             end
             return model:FindFirstChildWhichIsA("BasePart", true)
         end
         return (fallbackPart and fallbackPart:IsA("BasePart")) and fallbackPart or nil
+    end
+
+    -- Teknenin ileri yönüne göre arka kıç (stern) aday konumlarını dinamik hesaplar
+    local function getBoatSternCandidates(model, refPart)
+        local candidates = {}
+
+        -- 1) Manuel kilitli konum varsa ilk sırada
+        if BoatMemory.ManualLocked then
+            if refPart and refPart:IsDescendantOf(Workspace) and BoatMemory.RelativeOffset then
+                table.insert(candidates, refPart.CFrame:ToWorldSpace(BoatMemory.RelativeOffset))
+            elseif BoatMemory.DepositCFrame then
+                table.insert(candidates, BoatMemory.DepositCFrame)
+            end
+        end
+
+        -- 2) Daha önce "Deposit Evidence"ın ortaya çıktığı öğrenilmiş kıç ofseti
+        if refPart and refPart:IsDescendantOf(Workspace) and BoatMemory.LearnedSternOffset then
+            table.insert(candidates, refPart.CFrame:ToWorldSpace(BoatMemory.LearnedSternOffset))
+        end
+
+        -- 3) Tekne modelinin yönelimli sınır kutusundan arka kıç ucu hesaplaması
+        if model and model:IsDescendantOf(Workspace) then
+            local okBB, bbCF, bbSize = pcall(function() return model:GetBoundingBox() end)
+            local vs = model:FindFirstChildWhichIsA("VehicleSeat", true)
+
+            if okBB and bbCF and bbSize then
+                local hasCertainForward = vs ~= nil
+                local fwdSource = vs and vs.CFrame.LookVector
+                    or (model.PrimaryPart and model.PrimaryPart.CFrame.LookVector)
+                    or bbCF.LookVector
+                local fwd = flatDir(fwdSource)
+
+                -- OBB yarı uzunluğunun ileri/geri eksendeki tam izdüşümü
+                local halfLen = math.abs(bbCF.RightVector:Dot(fwd)) * (bbSize.X * 0.5)
+                    + math.abs(bbCF.UpVector:Dot(fwd)) * (bbSize.Y * 0.5)
+                    + math.abs(bbCF.LookVector:Dot(fwd)) * (bbSize.Z * 0.5)
+
+                local deckY = vs and (vs.Position.Y + 1.4)
+                    or (refPart and (refPart.Position.Y + 1.8))
+                    or (bbCF.Position.Y + math.min(bbSize.Y * 0.2, 2.5))
+
+                local centerFlat = Vector3.new(bbCF.Position.X, deckY, bbCF.Position.Z)
+                local rearDir = -fwd
+
+                -- Kıç içi -> kıç tam ucu -> kıç 1.5 stud arkası
+                local dInner = math.max(halfLen - 2.6, 2.0)
+                local dEdge = math.max(halfLen - 0.6, 3.0)
+                local dOuter = halfLen + 1.4
+
+                table.insert(candidates, CFrame.new(centerFlat + (rearDir * dInner)))
+                table.insert(candidates, CFrame.new(centerFlat + (rearDir * dEdge)))
+                table.insert(candidates, CFrame.new(centerFlat + (rearDir * dOuter)))
+
+                -- VehicleSeat yoksa ve modelin LookVector'u ters kurulmuşsa karşı ucu da yedek ekle
+                if not hasCertainForward then
+                    table.insert(candidates, CFrame.new(centerFlat + (fwd * dInner)))
+                    table.insert(candidates, CFrame.new(centerFlat + (fwd * dEdge)))
+                end
+            end
+        end
+
+        if #candidates == 0 then
+            if refPart and refPart:IsDescendantOf(Workspace) then
+                local rearDir = -flatDir(refPart.CFrame.LookVector)
+                table.insert(candidates, CFrame.new(refPart.Position + (rearDir * 8) + Vector3.new(0, 2.2, 0)))
+            elseif BoatMemory.DepositCFrame then
+                table.insert(candidates, BoatMemory.DepositCFrame)
+            end
+        end
+
+        return candidates
     end
 
     local function scanBoatInteractablesOnModel(model)
@@ -1552,27 +1687,17 @@ do
 
         for _, desc in ipairs(model:GetDescendants()) do
             if desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector") then
-                local txt = promptText(desc)
-                local pName = desc.Parent and string.lower(desc.Parent.Name) or ""
-                local combined = txt .. " " .. pName
-                if not hasKeyword(combined, REJECT_DEPOSIT_KEYWORDS) then
-                    local score = 1
-                    if hasKeyword(combined, STRICT_DEPOSIT_KEYWORDS) then
-                        score = 15
-                    elseif hasKeyword(combined, DEPOSIT_KEYWORDS) then
-                        score = 10
-                    elseif desc:IsA("ProximityPrompt") and desc.Enabled then
-                        score = 3
-                    end
-                    if score > bestScore then
-                        bestScore = score
-                        bestPrompt = desc
-                    end
+                local isValid, score = isStrictDepositEvidencePrompt(desc, false)
+                if isValid and score > bestScore then
+                    bestScore = score
+                    bestPrompt = desc
                 end
             elseif desc:IsA("TouchTransmitter") and desc.Parent and desc.Parent:IsA("BasePart") then
-                local pName = string.lower(desc.Parent.Name)
-                if hasKeyword(pName, DEPOSIT_KEYWORDS) or not bestTouch then
-                    bestTouch = desc.Parent
+                if not isInsideSeat(desc.Parent) then
+                    local pName = string.lower(desc.Parent.Name)
+                    if hasKeyword(pName, STRICT_DEPOSIT_KEYWORDS) then
+                        bestTouch = desc.Parent
+                    end
                 end
             end
         end
@@ -1588,7 +1713,10 @@ do
             local seat = humanoid.SeatPart
             local model = findBoatModelFromPart(seat)
             local isBoatLike = seat:IsA("VehicleSeat")
-                or (model and (hasKeyword(model.Name, BOAT_KEYWORDS) or matchesKeyword(model.Name, CONFIG.BoatNames) or model:FindFirstChildWhichIsA("VehicleSeat", true) ~= nil))
+                or (model and (string.lower(model.Name) == "boat"
+                    or hasKeyword(model.Name, BOAT_KEYWORDS)
+                    or matchesKeyword(model.Name, CONFIG.BoatNames)
+                    or model:FindFirstChildWhichIsA("VehicleSeat", true) ~= nil))
             if isBoatLike or not strictBoatCheck then
                 return model, pickBoatReferencePart(model, seat)
             end
@@ -1602,7 +1730,10 @@ do
         local hit = Workspace:Raycast(rootPart.Position + Vector3.new(0, 1, 0), Vector3.new(0, -16, 0), rayParams)
         if hit and hit.Instance and hit.Instance:IsA("BasePart") and hit.Instance ~= Workspace.Terrain then
             local model = findBoatModelFromPart(hit.Instance)
-            local isBoatLike = (model and (hasKeyword(model.Name, BOAT_KEYWORDS) or matchesKeyword(model.Name, CONFIG.BoatNames) or model:FindFirstChildWhichIsA("VehicleSeat", true) ~= nil))
+            local isBoatLike = (model and (string.lower(model.Name) == "boat"
+                    or hasKeyword(model.Name, BOAT_KEYWORDS)
+                    or matchesKeyword(model.Name, CONFIG.BoatNames)
+                    or model:FindFirstChildWhichIsA("VehicleSeat", true) ~= nil))
                 or hasKeyword(hit.Instance.Name, BOAT_KEYWORDS)
             if isBoatLike then
                 return model, pickBoatReferencePart(model, hit.Instance)
@@ -1620,14 +1751,11 @@ do
         if ref and ref.Parent then
             BoatMemory.RefPart = ref
             BoatMemory.DepositPart = ref
-            if standCF then
+            if manualLock and standCF then
                 BoatMemory.RelativeOffset = ref.CFrame:ToObjectSpace(standCF)
                 BoatMemory.DepositCFrame = standCF
-            else
-                BoatMemory.RelativeOffset = BoatMemory.RelativeOffset or CFrame.new(0, 4.2, 0)
-                BoatMemory.DepositCFrame = ref.CFrame:ToWorldSpace(BoatMemory.RelativeOffset)
             end
-        elseif standCF then
+        elseif manualLock and standCF then
             BoatMemory.DepositCFrame = standCF
         end
 
@@ -1648,7 +1776,7 @@ do
 
         if manualLock then
             BoatMemory.ManualLocked = true
-            safeUpdateUIBoat(hasLiveRef and "Doğrulandı (Dinamik Kilit)" or "Kayıtlı (Sabit Kilit)")
+            safeUpdateUIBoat(hasLiveRef and "Doğrulandı (Kıç Kilitli)" or "Kayıtlı (Sabit Kilit)")
         elseif BoatMemory.Verified then
             safeUpdateUIBoat("Doğrulandı (" .. tostring(BoatMemory.LastDetectSource) .. ")")
         else
@@ -1657,7 +1785,10 @@ do
     end
 
     function State.BoatEngine.GetLiveDepositCFrame()
-        if BoatMemory.DepositPrompt and BoatMemory.DepositPrompt:IsDescendantOf(Workspace) then
+        -- Aktif ve doğrulanmış "Deposit Evidence" prompt'u varsa doğrudan onun konumu
+        if BoatMemory.DepositPrompt
+            and BoatMemory.DepositPrompt:IsDescendantOf(Workspace)
+            and isStrictDepositEvidencePrompt(BoatMemory.DepositPrompt, true) then
             local pcf = getTargetCFrame(BoatMemory.DepositPrompt)
             if pcf then
                 BoatMemory.DepositCFrame = pcf
@@ -1665,34 +1796,11 @@ do
             end
         end
 
-        if BoatMemory.DepositTouchPart and BoatMemory.DepositTouchPart:IsDescendantOf(Workspace) then
-            BoatMemory.DepositCFrame = BoatMemory.DepositTouchPart.CFrame
-            return BoatMemory.DepositTouchPart.CFrame
-        end
-
-        if BoatMemory.RefPart and BoatMemory.RefPart:IsDescendantOf(Workspace) then
-            local cf = BoatMemory.RelativeOffset
-                and BoatMemory.RefPart.CFrame:ToWorldSpace(BoatMemory.RelativeOffset)
-                or (BoatMemory.RefPart.CFrame + Vector3.new(0, 4.0, 0))
-            BoatMemory.DepositCFrame = cf
-            return cf
-        end
-
-        if BoatMemory.DepositPart and BoatMemory.DepositPart:IsDescendantOf(Workspace) then
-            local cf = BoatMemory.RelativeOffset
-                and BoatMemory.DepositPart.CFrame:ToWorldSpace(BoatMemory.RelativeOffset)
-                or (BoatMemory.DepositPart.CFrame + Vector3.new(0, 4.0, 0))
-            BoatMemory.DepositCFrame = cf
-            return cf
-        end
-
-        if BoatMemory.BoatModel and BoatMemory.BoatModel:IsDescendantOf(Workspace) then
-            local mcf = getTargetCFrame(BoatMemory.BoatModel)
-            if mcf then
-                local cf = mcf + Vector3.new(0, 4.0, 0)
-                BoatMemory.DepositCFrame = cf
-                return cf
-            end
+        -- Teknenin arka kıç adaylarından birincil konumu döndür
+        local sternList = getBoatSternCandidates(BoatMemory.BoatModel, BoatMemory.RefPart or BoatMemory.DepositPart)
+        if #sternList > 0 then
+            BoatMemory.DepositCFrame = sternList[1]
+            return sternList[1]
         end
 
         if BoatMemory.ManualLocked and BoatMemory.DepositCFrame then
@@ -1702,10 +1810,8 @@ do
         return nil
     end
 
-    -- Gerçek tekne doğrulama aracı: canlı parça, prompt, mesafe ve geçerlilik kontrolü
     function State.BoatEngine.VerifyBoat(forceRescan)
-        -- Ölmüş/haritadan silinmiş referansları temizle
-        if BoatMemory.DepositPrompt and not BoatMemory.DepositPrompt:IsDescendantOf(Workspace) then
+        if BoatMemory.DepositPrompt and (not BoatMemory.DepositPrompt:IsDescendantOf(Workspace) or isBlockedBoatPrompt(BoatMemory.DepositPrompt)) then
             BoatMemory.DepositPrompt = nil
         end
         if BoatMemory.DepositTouchPart and not BoatMemory.DepositTouchPart:IsDescendantOf(Workspace) then
@@ -1730,16 +1836,13 @@ do
         if not liveCF then
             BoatMemory.Verified = false
             safeUpdateUIBoat("Bulunamadı (Bin / Kaydet)")
-            return false, { Valid = false, Reason = "Tekne veya teslimat noktası bulunamadı" }
+            return false, { Valid = false, Reason = "Boat modeli bulunamadı" }
         end
 
-        -- Model yaşıyorsa eksik prompt/touch referansını tazele
         if BoatMemory.BoatModel and BoatMemory.BoatModel:IsDescendantOf(Workspace) then
-            if not BoatMemory.DepositPrompt or not BoatMemory.DepositTouchPart then
-                local p, t = scanBoatInteractablesOnModel(BoatMemory.BoatModel)
-                if p then BoatMemory.DepositPrompt = p end
-                if t then BoatMemory.DepositTouchPart = t end
-            end
+            local p, t = scanBoatInteractablesOnModel(BoatMemory.BoatModel)
+            if p then BoatMemory.DepositPrompt = p end
+            if t then BoatMemory.DepositTouchPart = t end
         end
 
         local _, rootPart = getCharacterParts()
@@ -1752,11 +1855,11 @@ do
 
         local tag
         if BoatMemory.ManualLocked then
-            tag = isDynamic and "Kilitli+Dinamik" or "Kilitli"
+            tag = isDynamic and "Kıç Kilitli" or "Sabit Kilit"
         elseif hasInteract then
-            tag = "Doğrulandı+Teslimat"
+            tag = "Boat+Deposit"
         elseif isDynamic then
-            tag = "Doğrulandı"
+            tag = "Boat (Kıç Hazır)"
         else
             tag = "Konum Hazır"
         end
@@ -1781,15 +1884,14 @@ do
     function State.BoatEngine.ScanBoat(forceMapScan)
         local underModel, underRef = detectBoatUnderPlayer(true)
         if underModel or underRef then
-            local _, rootPart = getCharacterParts()
             if not BoatMemory.ManualLocked then
-                bindBoatMemory(underModel, underRef, rootPart and rootPart.CFrame or nil, false, "Sürüş/İçinde")
+                bindBoatMemory(underModel, underRef, nil, false, "Boat")
             elseif underRef and (not BoatMemory.RefPart or not BoatMemory.RefPart:IsDescendantOf(Workspace)) then
                 BoatMemory.BoatModel = underModel or BoatMemory.BoatModel
                 BoatMemory.RefPart = underRef
                 BoatMemory.DepositPart = underRef
                 BoatMemory.Verified = true
-                safeUpdateUIBoat("Kayıtlı (Dinamik)")
+                safeUpdateUIBoat("Kıç Kilitli")
             end
             return true
         end
@@ -1809,26 +1911,21 @@ do
         local playerPos = rootPart and rootPart.Position or Vector3.zero
         local descendants = Workspace:GetDescendants()
 
-        local bestModel, bestRef, bestPrompt, bestTouch = nil, nil, nil, nil
+        local bestModel, bestRef, bestPrompt = nil, nil, nil
         local bestScore = -1
         local bestDist = math.huge
 
         for i = 1, #descendants do
-            if i % 450 == 0 then
-                task.wait()
-            end
+            if i % 450 == 0 then task.wait() end
             local obj = descendants[i]
             if obj and obj.Parent and not isPlayerCharacterDescendant(obj) then
                 if obj:IsA("ProximityPrompt") or obj:IsA("ClickDetector") then
-                    local txt = promptText(obj)
-                    local pName = obj.Parent and string.lower(obj.Parent.Name) or ""
-                    local combined = txt .. " " .. pName
-                    if (hasKeyword(combined, STRICT_DEPOSIT_KEYWORDS) or (hasKeyword(combined, DEPOSIT_KEYWORDS) and isInstanceOnKnownBoat(obj)))
-                        and not hasKeyword(combined, REJECT_DEPOSIT_KEYWORDS) then
+                    local okDep, depScore = isStrictDepositEvidencePrompt(obj, false)
+                    if okDep then
                         local cf = getTargetCFrame(obj)
                         if cf then
-                            local score = hasKeyword(combined, STRICT_DEPOSIT_KEYWORDS) and 110 or 95
                             local dist = (cf.Position - playerPos).Magnitude
+                            local score = depScore + (isInstanceOnKnownBoat(obj) and 20 or 0)
                             if score > bestScore or (score == bestScore and dist < bestDist) then
                                 bestScore = score
                                 bestDist = dist
@@ -1838,11 +1935,28 @@ do
                             end
                         end
                     end
+                elseif obj:IsA("Model") then
+                    local lowName = string.lower(obj.Name)
+                    local isExactBoat = (lowName == "boat")
+                    if isExactBoat or hasKeyword(lowName, BOAT_KEYWORDS) or matchesKeyword(lowName, CONFIG.BoatNames) then
+                        local ref = pickBoatReferencePart(obj, nil)
+                        if ref then
+                            local score = isExactBoat and 140 or 80
+                            local dist = (ref.Position - playerPos).Magnitude
+                            if score > bestScore or (score == bestScore and dist < bestDist) then
+                                bestScore = score
+                                bestDist = dist
+                                bestModel = obj
+                                bestRef = ref
+                            end
+                        end
+                    end
                 elseif obj:IsA("VehicleSeat") then
                     local model = findBoatModelFromPart(obj)
+                    local isExactBoat = model and string.lower(model.Name) == "boat"
                     local isNamedBoat = (model and (hasKeyword(model.Name, BOAT_KEYWORDS) or matchesKeyword(model.Name, CONFIG.BoatNames)))
                         or hasKeyword(obj.Name, BOAT_KEYWORDS)
-                    local score = isNamedBoat and 85 or 55
+                    local score = isExactBoat and 135 or (isNamedBoat and 85 or 50)
                     local dist = (obj.Position - playerPos).Magnitude
                     if score > bestScore or (score == bestScore and dist < bestDist) then
                         bestScore = score
@@ -1850,28 +1964,13 @@ do
                         bestModel = model
                         bestRef = obj
                     end
-                elseif obj:IsA("Model") and (hasKeyword(obj.Name, BOAT_KEYWORDS) or matchesKeyword(obj.Name, CONFIG.BoatNames)) then
-                    local ref = pickBoatReferencePart(obj, nil)
-                    if ref then
-                        local score = 72
-                        local dist = (ref.Position - playerPos).Magnitude
-                        if score > bestScore or (score == bestScore and dist < bestDist) then
-                            bestScore = score
-                            bestDist = dist
-                            bestModel = obj
-                            bestRef = ref
-                        end
-                    end
                 end
             end
         end
 
         if bestPrompt or bestRef or bestModel then
             if bestPrompt then BoatMemory.DepositPrompt = bestPrompt end
-            if bestTouch then BoatMemory.DepositTouchPart = bestTouch end
-            local cf = bestPrompt and getTargetCFrame(bestPrompt)
-                or (bestRef and (bestRef.CFrame + Vector3.new(0, 4.0, 0)))
-            bindBoatMemory(bestModel, bestRef, cf, false, "Harita")
+            bindBoatMemory(bestModel, bestRef, nil, false, bestModel and bestModel.Name or "Boat")
             return true
         end
 
@@ -1890,13 +1989,14 @@ do
         local model, refPart = detectBoatUnderPlayer(false)
 
         if not refPart then
-            local parts = getNearbyPartsSafe(rootPart.Position, 25)
+            local parts = getNearbyPartsSafe(rootPart.Position, 30)
             for _, part in ipairs(parts) do
                 if part and part.Parent and not isPlayerCharacterDescendant(part) then
+                    local m = findBoatModelFromPart(part)
                     if part:IsA("VehicleSeat")
-                        or hasKeyword(part.Name, BOAT_KEYWORDS)
-                        or matchesKeyword(part.Name, CONFIG.BoatNames) then
-                        model = findBoatModelFromPart(part)
+                        or (m and (string.lower(m.Name) == "boat" or hasKeyword(m.Name, BOAT_KEYWORDS)))
+                        or hasKeyword(part.Name, BOAT_KEYWORDS) then
+                        model = m
                         refPart = pickBoatReferencePart(model, part)
                         break
                     end
@@ -1904,25 +2004,91 @@ do
             end
         end
 
-        bindBoatMemory(model, refPart, rootPart.CFrame, true, refPart and "Dinamik Kilit" or "Sabit Kilit")
+        bindBoatMemory(model, refPart, rootPart.CFrame, true, "Kıç Kilit")
 
         if refPart then
-            safeUpdateUIStatus("Tekne doğrulandı ve dinamik kilitlendi (hareket etse de takip edilir)!")
+            safeUpdateUIStatus("Tekne kıç teslimat noktası dinamik kilitlendi!")
         else
             safeUpdateUIStatus("Mevcut konum Tekne/Deposit noktası olarak kilitlendi!")
         end
         return true
     end
 
-    -- Tekneye doğrudan ve hareket/akış telafili gitme fonksiyonu
+    -- Yalnızca aktif ve doğrulanmış "Deposit Evidence" etkileşimini arar (Drive/Passenger kesin reddedilir)
+    local function findActiveDepositEvidencePrompt(searchCenter, radius)
+        local bestInst = nil
+        local bestScore = -1
+        local bestDist = math.huge
+        local seen = {}
+
+        local function consider(inst)
+            if not inst or seen[inst] or not inst.Parent then return end
+            seen[inst] = true
+            local okDep, score = isStrictDepositEvidencePrompt(inst, true)
+            if not okDep then return end
+
+            local cf = getTargetCFrame(inst)
+            if not cf then return end
+            local dist = searchCenter and (cf.Position - searchCenter).Magnitude or 0
+            if radius and dist > radius then return end
+
+            if score > bestScore or (score == bestScore and dist < bestDist) then
+                bestScore = score
+                bestDist = dist
+                bestInst = inst
+            end
+        end
+
+        if BoatMemory.DepositPrompt and BoatMemory.DepositPrompt:IsDescendantOf(Workspace) then
+            consider(BoatMemory.DepositPrompt)
+        end
+
+        if BoatMemory.BoatModel and BoatMemory.BoatModel:IsDescendantOf(Workspace) then
+            for _, desc in ipairs(BoatMemory.BoatModel:GetDescendants()) do
+                if desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector") then
+                    consider(desc)
+                end
+            end
+        end
+
+        if searchCenter then
+            for _, part in ipairs(getNearbyPartsSafe(searchCenter, radius or 32)) do
+                if part and part.Parent and not isPlayerCharacterDescendant(part) then
+                    collectPartInteractives(part, function(child)
+                        if child:IsA("ProximityPrompt") or child:IsA("ClickDetector") then
+                            consider(child)
+                        end
+                    end)
+                end
+            end
+        end
+
+        return bestInst
+    end
+
+    -- Karakter kıç noktasına ulaşınca dinamik beliren "Deposit Evidence" etkileşimini bekler
+    local function waitForDepositEvidenceAtStern(timeoutSec, checkAliveFn)
+        local deadline = os.clock() + (timeoutSec or 0.75)
+        while os.clock() < deadline do
+            if checkAliveFn and not checkAliveFn() then return nil end
+            local _, rp = getCharacterParts()
+            if not rp then return nil end
+            local found = findActiveDepositEvidencePrompt(rp.Position, 30)
+            if found then return found end
+            task.wait(0.06)
+        end
+        local _, rp = getCharacterParts()
+        return rp and findActiveDepositEvidencePrompt(rp.Position, 30) or nil
+    end
+
     function State.BoatEngine.GoToBoat(checkAliveFn)
         local valid, info = State.BoatEngine.VerifyBoat(false)
         if not valid then
-            safeUpdateUIStatus("Tekne aranıyor...")
+            safeUpdateUIStatus("Boat aranıyor...")
             valid, info = State.BoatEngine.VerifyBoat(true)
         end
         if not valid or not info or not info.CFrame then
-            safeUpdateUIStatus("Tekne bulunamadı! Tekneye binin veya 'Tekne Kaydet'e basın.")
+            safeUpdateUIStatus("Boat bulunamadı! Tekneye binin veya kıçta 'Tekne Kaydet'e basın.")
             return false, nil
         end
 
@@ -1934,19 +2100,19 @@ do
 
         unseatCharacter(humanoid, rootPart)
         requestStreamAt(info.CFrame.Position)
-        safeUpdateUIStatus("Tekneye gidiliyor...")
+        safeUpdateUIStatus("Teknenin arka kıç kısmına gidiliyor...")
 
-        local arrived = moveToCFrame(info.CFrame, Vector3.new(0, 2.2, 0), checkAliveFn)
+        local arrived = moveToCFrame(info.CFrame, Vector3.new(0, 1.5, 0), checkAliveFn)
         if not arrived then
             return false, nil
         end
 
-        -- Hareket sırasında tekne sürüklendiyse son canlı konuma hizala
+        -- Hareket sırasında tekne kaydıysa son canlı kıç konumuna hizala
         local liveAfter = State.BoatEngine.GetLiveDepositCFrame()
         local _, rpAfter = getCharacterParts()
-        if liveAfter and rpAfter and (rpAfter.Position - liveAfter.Position).Magnitude > 6.5 then
+        if liveAfter and rpAfter and (rpAfter.Position - liveAfter.Position).Magnitude > 6.0 then
             if (not checkAliveFn) or checkAliveFn() then
-                arrived = moveToCFrame(liveAfter, Vector3.new(0, 2.2, 0), checkAliveFn)
+                arrived = moveToCFrame(liveAfter, Vector3.new(0, 1.5, 0), checkAliveFn)
             end
         end
 
@@ -1954,12 +2120,19 @@ do
         return arrived, State.BoatEngine.GetLiveDepositCFrame() or info.CFrame
     end
 
-    local function triggerSingleDepositInteract(inst, checkAliveFn)
-        if not inst or not inst.Parent then return false end
+    local function triggerDepositEvidencePrompt(inst, checkAliveFn)
+        -- Son güvenlik duvarı: kesinlikle Drive/Passenger değil, aktif Deposit Evidence olmalı
+        if not isStrictDepositEvidencePrompt(inst, true) then
+            return false
+        end
+
+        local _, rootPart, humanoid = getCharacterParts()
+        if not rootPart then return false end
+        unseatCharacter(humanoid, rootPart)
+
         local cf = getTargetCFrame(inst)
-        local _, rootPart = getCharacterParts()
-        if cf and rootPart and (rootPart.Position - cf.Position).Magnitude > 9 then
-            moveToCFrame(cf, Vector3.new(0, 1.8, 0), checkAliveFn)
+        if cf and (rootPart.Position - cf.Position).Magnitude > 9 then
+            moveToCFrame(cf, Vector3.new(0, 1.4, 0), checkAliveFn)
             task.wait(0.14)
         end
 
@@ -2024,112 +2197,84 @@ do
             local arrived = State.BoatEngine.GoToBoat(checkAlive)
             if not arrived then return false end
 
-            task.wait(0.32)
-            safeUpdateUIStatus("Teknede teslimat noktası taranıyor...")
-
-            local _, rootPart = getCharacterParts()
+            local _, rootPart, humanoid = getCharacterParts()
             if not rootPart then return false end
+            unseatCharacter(humanoid, rootPart)
 
-            local interactCandidates = {}
-            local touchCandidates = {}
-            local seen = {}
+            -- 1) Kıç aday noktalarını sırayla kontrol ederek "Deposit Evidence" ortaya çıkana kadar konumlan
+            safeUpdateUIStatus("Tekne kıçında 'Deposit Evidence' aranıyor...")
+            local depositPrompt = waitForDepositEvidenceAtStern(0.55, checkAlive)
 
-            local function addInteract(inst, priority)
-                if not inst or not inst.Parent or seen[inst] then return end
-                seen[inst] = true
-                if inst:IsA("ProximityPrompt") and not inst.Enabled then return end
-                local combined = promptText(inst) .. " " .. (inst.Parent and string.lower(inst.Parent.Name) or "")
-                if hasKeyword(combined, REJECT_DEPOSIT_KEYWORDS) then return end
-                local bonus = hasKeyword(combined, STRICT_DEPOSIT_KEYWORDS) and 20
-                    or (hasKeyword(combined, DEPOSIT_KEYWORDS) and 10 or 0)
-                table.insert(interactCandidates, { Inst = inst, Score = priority + bonus })
-            end
+            if not depositPrompt then
+                local sternCandidates = getBoatSternCandidates(BoatMemory.BoatModel, BoatMemory.RefPart or BoatMemory.DepositPart)
+                for idx = 1, #sternCandidates do
+                    if not checkAlive() then return false end
+                    local candCF = sternCandidates[idx]
+                    local _, rpCur, humCur = getCharacterParts()
+                    if not rpCur then return false end
+                    unseatCharacter(humCur, rpCur)
 
-            if BoatMemory.DepositPrompt and BoatMemory.DepositPrompt:IsDescendantOf(Workspace) then
-                addInteract(BoatMemory.DepositPrompt, 25)
-            end
+                    if (rpCur.Position - candCF.Position).Magnitude > 2.0 then
+                        safeUpdateUIStatus(string.format("Tekne arka ucuna hizalanıyor (%d/%d)...", idx, #sternCandidates))
+                        moveToCFrame(candCF, Vector3.new(0, 1.4, 0), checkAlive)
+                    end
 
-            if BoatMemory.BoatModel and BoatMemory.BoatModel:IsDescendantOf(Workspace) then
-                for _, desc in ipairs(BoatMemory.BoatModel:GetDescendants()) do
-                    if desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector") then
-                        addInteract(desc, 6)
-                    elseif desc:IsA("TouchTransmitter") and desc.Parent and desc.Parent:IsA("BasePart") then
-                        table.insert(touchCandidates, desc.Parent)
+                    depositPrompt = waitForDepositEvidenceAtStern(0.70, checkAlive)
+                    if depositPrompt then
+                        break
                     end
                 end
             end
 
-            local nearParts = getNearbyPartsSafe(rootPart.Position, 32)
-            for _, part in ipairs(nearParts) do
-                if part and part.Parent and not isPlayerCharacterDescendant(part) then
-                    collectPartInteractives(part, function(child)
-                        if child:IsA("ProximityPrompt") or child:IsA("ClickDetector") then
-                            addInteract(child, 3)
-                        elseif child:IsA("TouchTransmitter") and child.Parent and child.Parent:IsA("BasePart") then
-                            if hasKeyword(child.Parent.Name, DEPOSIT_KEYWORDS) then
-                                table.insert(touchCandidates, child.Parent)
-                            end
-                        end
-                    end)
-                end
+            if not depositPrompt then
+                safeUpdateUIStatus("Kıçta 'Deposit Evidence' çıkmadı! Kıç uçta 'Tekne Kaydet'e basın.")
+                return false
             end
 
-            table.sort(interactCandidates, function(a, b) return a.Score > b.Score end)
+            -- Başarılı kıç konumunu tekneye göre öğren (sonraki teslimatta ilk hamlede buraya gider)
+            BoatMemory.DepositPrompt = depositPrompt
+            local _, rpFound = getCharacterParts()
+            if rpFound and BoatMemory.RefPart and BoatMemory.RefPart:IsDescendantOf(Workspace) then
+                BoatMemory.LearnedSternOffset = BoatMemory.RefPart.CFrame:ToObjectSpace(rpFound.CFrame)
+            end
 
+            -- 2) Yalnızca "Deposit Evidence" etkileşimini tetikle (Drive/Passenger kesinlikle tetiklenmez)
             local anyTriggered = false
-            for i = 1, math.min(#interactCandidates, 4) do
+            for attempt = 1, 3 do
                 if not checkAlive() then break end
-                local cand = interactCandidates[i]
-                safeUpdateUIStatus("Kanıt teslim ediliyor...")
-                if triggerSingleDepositInteract(cand.Inst, checkAlive) then
-                    anyTriggered = true
-                    BoatMemory.DepositPrompt = cand.Inst
+                if not isStrictDepositEvidencePrompt(depositPrompt, true) then
+                    depositPrompt = waitForDepositEvidenceAtStern(0.45, checkAlive)
+                    if not depositPrompt then break end
                 end
-                task.wait(0.25)
+
+                safeUpdateUIStatus("Tekneye 'Deposit Evidence' teslim ediliyor...")
+                if triggerDepositEvidencePrompt(depositPrompt, checkAlive) then
+                    anyTriggered = true
+                end
+
+                task.wait(0.28)
                 local curCount = select(1, syncBackpackGuiCounter())
                 if curCount < startCount or curCount == 0 then
                     break
                 end
             end
 
-            local curAfterInteract = select(1, syncBackpackGuiCounter())
-            if curAfterInteract >= startCount and #touchCandidates > 0 then
-                for i = 1, math.min(#touchCandidates, 3) do
-                    if not checkAlive() then break end
-                    local tp = touchCandidates[i]
-                    if tp and tp.Parent and rootPart and rootPart.Parent then
-                        if typeof(firetouchinterest) == "function" then
-                            pcall(firetouchinterest, rootPart, tp, 0)
-                            task.wait(0.12)
-                            pcall(firetouchinterest, rootPart, tp, 1)
-                            anyTriggered = true
-                        else
-                            moveToCFrame(tp.CFrame, Vector3.new(0, 1.2, 0), checkAlive)
-                            task.wait(0.25)
-                            anyTriggered = true
-                        end
-                    end
-                end
-                task.wait(0.25)
-                curAfterInteract = select(1, syncBackpackGuiCounter())
-            end
-
-            if curAfterInteract < startCount or (startCount > 0 and curAfterInteract == 0) then
-                if curAfterInteract == 0 then
+            local finalCount = select(1, syncBackpackGuiCounter())
+            if finalCount < startCount or (startCount > 0 and finalCount == 0) then
+                if finalCount == 0 then
                     table.clear(State.CountedEvidenceObjects)
                     State.VerifiedCollected = 0
                 end
-                safeUpdateUIStatus("Kanıtlar tekneye doğrulamalı olarak teslim edildi!")
+                safeUpdateUIStatus("Kanıtlar tekneye 'Deposit Evidence' ile teslim edildi!")
                 return true
             elseif anyTriggered then
-                -- Oyun HUD sayacı yoksa ve etkileşim tetiklendiyse dahili sayacı sıfırla
                 if select(1, State.EvidenceCounter.GetGuiCount()) == nil then
                     State.EvidenceCounter.Reset()
                 end
-                safeUpdateUIStatus("Tekne teslimatı tetiklendi.")
+                safeUpdateUIStatus("'Deposit Evidence' tetiklendi.")
                 return true
             else
-                safeUpdateUIStatus("Tekneye gelindi ama aktif teslimat noktası bulunamadı.")
+                safeUpdateUIStatus("'Deposit Evidence' tetiklenemedi.")
                 return false
             end
         end)
@@ -2143,11 +2288,11 @@ do
         return result
     end
 
-    -- Arka planda oturuma bağlı düşük maliyetli tekne izleyici (ScreenGui nil olsa da çalışır)
+    -- Arka planda düşük maliyetli tekne izleyici
     task.spawn(function()
         task.wait(0.6)
         pcall(function() State.BoatEngine.VerifyBoat(true) end)
-        while State.BoatWatcherActive and State.SessionToken == CURRENT_SESSION_TOKEN do
+        while State.BoatWatcherActive and State.SessionToken == watcherSessionToken do
             if ScreenGui ~= nil and not ScreenGui.Parent then
                 break
             end
@@ -5442,24 +5587,7 @@ do
 end
 
 -- ==========================================
--- 10. GLOBAL UYUMLULUK BAĞLANTILARI VE OTURUM AÇILIŞI
--- ==========================================
-isDepositPrompt = State.BoatEngine.IsDepositPrompt
-scanAndMemorizeBoatDeposit = State.BoatEngine.ScanBoat
-verifyBoatDeposit = State.BoatEngine.VerifyBoat
-goToBoat = State.BoatEngine.GoToBoat
-depositEvidenceAtBoat = State.BoatEngine.DepositAtBoat
-sealManualBoatDepositPoint = State.BoatEngine.SealManualPoint
-_G.syncBackpackGuiCounter = syncBackpackGuiCounter
-
-task.spawn(function()
-    DetectiveAI.LoadMemoryFromStorage()
-    syncBackpackGuiCounter()
-    buildPatrolZones()
-end)
-
--- ==========================================
--- AKILLI TEKNE & DEPOSIT BÖLGESİ MODELLEME
+-- (ESKTRA) AKILLI TEKNE & DEPOSIT BÖLGESİ MODELLEME
 -- ==========================================
 local function isBlockedBoatPrompt(prompt)
     if not prompt or not prompt.Parent then return true end
@@ -5996,6 +6124,23 @@ local function depositEvidenceAtBoat()
     updateUIStatus("Deposit tetiklenemedi, tekrar deneniyor...")
     return false
 end
+
+-- ==========================================
+-- 10. GLOBAL UYUMLULUK BAĞLANTILARI VE OTURUM AÇILIŞI
+-- ==========================================
+isDepositPrompt = State.BoatEngine.IsDepositPrompt
+scanAndMemorizeBoatDeposit = State.BoatEngine.ScanBoat
+verifyBoatDeposit = State.BoatEngine.VerifyBoat
+goToBoat = State.BoatEngine.GoToBoat
+depositEvidenceAtBoat = State.BoatEngine.DepositAtBoat
+sealManualBoatDepositPoint = State.BoatEngine.SealManualPoint
+_G.syncBackpackGuiCounter = syncBackpackGuiCounter
+
+task.spawn(function()
+    DetectiveAI.LoadMemoryFromStorage()
+    syncBackpackGuiCounter()
+    buildPatrolZones()
+end)
 
 -- ==========================================
 -- 11. ARAYÜZ (GUI) OLUŞTURMA (V6 - ÇEKİRDEK UYUMLU)
