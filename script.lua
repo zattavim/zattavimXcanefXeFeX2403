@@ -839,6 +839,30 @@ do
             gui.Parent = coreGuiService
         end)
         if not okCore then
+            gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+        end
+    end
+
+    mountGui(ScreenGui)
+end
+
+do
+    local function mountGui(gui)
+        if typeof(gethui) == "function" then
+            local ok, hui = pcall(gethui)
+            if ok and hui then
+                gui.Parent = hui
+                return
+            end
+        end
+        if typeof(syn) == "table" and typeof(syn.protect_gui) == "function" then
+            pcall(syn.protect_gui, gui)
+        end
+        local coreGuiService = CoreGui or game:GetService("CoreGui")
+        local okCore = pcall(function()
+            gui.Parent = coreGuiService
+        end)
+        if not okCore then
             local lp = LocalPlayer or game:GetService("Players").LocalPlayer
             gui.Parent = lp:WaitForChild("PlayerGui")
         end
