@@ -143,509 +143,6 @@ local BoatMemory = {
     ManualLocked = false
 }
 
-
--- ==========================================
--- 11. ARAYÜZ (GUI) OLUŞTURMA (V6 - ÇEKİRDEK UYUMLU)
--- ==========================================
-if genv.SGX_ActiveScreenGui and genv.SGX_ActiveScreenGui.Parent then
-    pcall(function() genv.SGX_ActiveScreenGui:Destroy() end)
-end
-
-UI = {}
-State.UI = UI
-
-local UIState = {
-    ZoneText = "Taranıyor...",
-    BoatText = "Taranıyor...",
-    CounterSource = "Doğrulanan",
-}
-
-ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "SGX_DetectiveV370_" .. tostring(math.random(1000, 9999))
-ScreenGui.ResetOnSpawn = false
-ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
-UI.ScreenGui = ScreenGui
-genv.SGX_ActiveScreenGui = ScreenGui
-
-do
-    local function mountGui(gui)
-        if typeof(gethui) == "function" then
-            local ok, hui = pcall(gethui)
-            if ok and hui then
-                gui.Parent = hui
-                return
-            end
-        end
-        if typeof(syn) == "table" and typeof(syn.protect_gui) == "function" then
-            pcall(syn.protect_gui, gui)
-        end
-        local coreGuiService = CoreGui or game:GetService("CoreGui")
-        local okCore = pcall(function()
-            gui.Parent = coreGuiService
-        end)
-        if not okCore then
-            local lp = LocalPlayer or game:GetService("Players").LocalPlayer
-            gui.Parent = lp:WaitForChild("PlayerGui")
-        end
-    end
-
-    mountGui(ScreenGui)
-end
-
-do
-    local FloatingBtn = Instance.new("TextButton")
-    FloatingBtn.Size = UDim2.new(0, 46, 0, 46)
-    FloatingBtn.Position = UDim2.new(0, 15, 0.5, -23)
-    FloatingBtn.BackgroundColor3 = Color3.fromRGB(24, 26, 34)
-    FloatingBtn.Text = "SGX"
-    FloatingBtn.TextColor3 = Color3.fromRGB(235, 64, 90)
-    FloatingBtn.Font = Enum.Font.GothamBold
-    FloatingBtn.TextSize = 14
-    FloatingBtn.Parent = ScreenGui
-    FloatingBtn.ZIndex = 10
-    Instance.new("UICorner", FloatingBtn).CornerRadius = UDim.new(1, 0)
-
-    local FloatStroke = Instance.new("UIStroke")
-    FloatStroke.Color = Color3.fromRGB(235, 64, 90)
-    FloatStroke.Thickness = 1.6
-    FloatStroke.Parent = FloatingBtn
-    UI.FloatingBtn = FloatingBtn
-    UI.FloatStroke = FloatStroke
-
-    local MainFrame = Instance.new("Frame")
-    MainFrame.Size = UDim2.new(0, 344, 0, 474)
-    MainFrame.Position = UDim2.new(0.5, -172, 0.12, 0)
-    MainFrame.BackgroundColor3 = Color3.fromRGB(18, 20, 26)
-    MainFrame.BorderSizePixel = 0
-    MainFrame.Active = true
-    MainFrame.Visible = true
-    MainFrame.Parent = ScreenGui
-    Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 10)
-
-    local MainStroke = Instance.new("UIStroke")
-    MainStroke.Color = Color3.fromRGB(235, 64, 90)
-    MainStroke.Thickness = 1.5
-    MainStroke.Parent = MainFrame
-    UI.MainFrame = MainFrame
-
-    -- FloatingBtn sürükle / tıkla (sızıntısız bağlantı yönetimi)
-    local dragFloatToggle, dragFloatMoved, dragFloatInput, dragFloatStart, floatStartPos
-    table.insert(State.Connections, FloatingBtn.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragFloatToggle = true
-            dragFloatMoved = false
-            dragFloatStart = input.Position
-            floatStartPos = FloatingBtn.Position
-            local endConn
-            endConn = input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then
-                    dragFloatToggle = false
-                    if endConn then endConn:Disconnect() end
-                    if not dragFloatMoved then
-                        MainFrame.Visible = not MainFrame.Visible
-                    end
-                end
-            end)
-        end
-    end))
-
-    table.insert(State.Connections, FloatingBtn.InputChanged:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-            dragFloatInput = input
-        end
-    end))
-
-    table.insert(State.Connections, UserInputService.InputChanged:Connect(function(input)
-        if input == dragFloatInput and dragFloatToggle then
-            local delta = input.Position - dragFloatStart
-            if delta.Magnitude > 8 then
-                dragFloatMoved = true
-                FloatingBtn.Position = UDim2.new(
-                    floatStartPos.X.Scale,
-                    floatStartPos.X.Offset + delta.X,
-                    floatStartPos.Y.Scale,
-                    floatStartPos.Y.Offset + delta.Y
-                )
-            end
-        end
-    end))
-
-    local TopBar = Instance.new("Frame")
-    TopBar.Size = UDim2.new(1, 0, 0, 36)
-    TopBar.BackgroundColor3 = Color3.fromRGB(28, 31, 40)
-    TopBar.BorderSizePixel = 0
-    TopBar.Parent = MainFrame
-    Instance.new("UICorner", TopBar).CornerRadius = UDim.new(0, 10)
-
-    local TitleLabel = Instance.new("TextLabel")
-    TitleLabel.Size = UDim2.new(1, -76, 1, 0)
-    TitleLabel.Position = UDim2.new(0, 12, 0, 0)
-    TitleLabel.BackgroundTransparency = 1
-    TitleLabel.Text = "SQUID GAME X | Dedektif V3.7.0"
-    TitleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
-    TitleLabel.Font = Enum.Font.GothamBold
-    TitleLabel.TextSize = 12
-    TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
-    TitleLabel.Parent = TopBar
-
-    local MinBtn = Instance.new("TextButton")
-    MinBtn.Size = UDim2.new(0, 26, 0, 26)
-    MinBtn.Position = UDim2.new(1, -59, 0, 5)
-    MinBtn.BackgroundColor3 = Color3.fromRGB(60, 115, 200)
-    MinBtn.Text = "-"
-    MinBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-    MinBtn.Font = Enum.Font.GothamBold
-    MinBtn.TextSize = 16
-    MinBtn.Parent = TopBar
-    Instance.new("UICorner", MinBtn).CornerRadius = UDim.new(0, 6)
-    UI.MinBtn = MinBtn
-
-    local CloseBtn = Instance.new("TextButton")
-    CloseBtn.Size = UDim2.new(0, 26, 0, 26)
-    CloseBtn.Position = UDim2.new(1, -31, 0, 5)
-    CloseBtn.BackgroundColor3 = Color3.fromRGB(210, 50, 70)
-    CloseBtn.Text = "X"
-    CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-    CloseBtn.Font = Enum.Font.GothamBold
-    CloseBtn.TextSize = 12
-    CloseBtn.Parent = TopBar
-    Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0, 6)
-    UI.CloseBtn = CloseBtn
-
-    -- TopBar sürükleme
-    local dragging, dragInput, dragStart, startPos
-    table.insert(State.Connections, TopBar.InputBegan:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
-            dragging = true
-            dragStart = input.Position
-            startPos = MainFrame.Position
-            local endConn
-            endConn = input.Changed:Connect(function()
-                if input.UserInputState == Enum.UserInputState.End then
-                    dragging = false
-                    if endConn then endConn:Disconnect() end
-                end
-            end)
-        end
-    end))
-
-    table.insert(State.Connections, TopBar.InputChanged:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
-            dragInput = input
-        end
-    end))
-
-    table.insert(State.Connections, UserInputService.InputChanged:Connect(function(input)
-        if input == dragInput and dragging then
-            local delta = input.Position - dragStart
-            MainFrame.Position = UDim2.new(
-                startPos.X.Scale,
-                startPos.X.Offset + delta.X,
-                startPos.Y.Scale,
-                startPos.Y.Offset + delta.Y
-            )
-        end
-    end))
-
-    -- Durum, Bölge/Tekne, Doğrulanmış Sayaç ve AI Telemetri Kutusu
-    local StatusBox = Instance.new("Frame")
-    StatusBox.Size = UDim2.new(1, -24, 0, 92)
-    StatusBox.Position = UDim2.new(0, 12, 0, 44)
-    StatusBox.BackgroundColor3 = Color3.fromRGB(26, 29, 38)
-    StatusBox.BorderSizePixel = 0
-    StatusBox.Parent = MainFrame
-    Instance.new("UICorner", StatusBox).CornerRadius = UDim.new(0, 8)
-
-    local StatusLabel = Instance.new("TextLabel")
-    StatusLabel.Size = UDim2.new(1, -16, 0, 20)
-    StatusLabel.Position = UDim2.new(0, 8, 0, 5)
-    StatusLabel.BackgroundTransparency = 1
-    StatusLabel.Text = "Durum: Hazır"
-    StatusLabel.TextColor3 = Color3.fromRGB(200, 210, 228)
-    StatusLabel.Font = Enum.Font.GothamMedium
-    StatusLabel.TextSize = 11
-    StatusLabel.TextXAlignment = Enum.TextXAlignment.Left
-    StatusLabel.TextTruncate = Enum.TextTruncate.AtEnd
-    StatusLabel.Parent = StatusBox
-    UI.StatusLabel = StatusLabel
-
-    local ZoneLabel = Instance.new("TextLabel")
-    ZoneLabel.Size = UDim2.new(1, -16, 0, 19)
-    ZoneLabel.Position = UDim2.new(0, 8, 0, 26)
-    ZoneLabel.BackgroundTransparency = 1
-    ZoneLabel.Text = "Bölge: Taranıyor... | Tekne: Taranıyor..."
-    ZoneLabel.TextColor3 = Color3.fromRGB(130, 200, 255)
-    ZoneLabel.Font = Enum.Font.Gotham
-    ZoneLabel.TextSize = 11
-    ZoneLabel.TextXAlignment = Enum.TextXAlignment.Left
-    ZoneLabel.TextTruncate = Enum.TextTruncate.AtEnd
-    ZoneLabel.Parent = StatusBox
-    UI.ZoneLabel = ZoneLabel
-
-    local CounterLabel = Instance.new("TextLabel")
-    CounterLabel.Size = UDim2.new(1, -16, 0, 20)
-    CounterLabel.Position = UDim2.new(0, 8, 0, 47)
-    CounterLabel.BackgroundTransparency = 1
-    CounterLabel.Text = string.format("Doğrulanmış Kanıt: %d / %d", State.CurrentCollected or 0, CONFIG.TargetEvidenceCount or 5)
-    CounterLabel.TextColor3 = Color3.fromRGB(255, 205, 85)
-    CounterLabel.Font = Enum.Font.GothamBold
-    CounterLabel.TextSize = 12
-    CounterLabel.TextXAlignment = Enum.TextXAlignment.Left
-    CounterLabel.Parent = StatusBox
-    UI.CounterLabel = CounterLabel
-
-    local TelemetryLabel = Instance.new("TextLabel")
-    TelemetryLabel.Size = UDim2.new(1, -16, 0, 18)
-    TelemetryLabel.Position = UDim2.new(0, 8, 0, 69)
-    TelemetryLabel.BackgroundTransparency = 1
-    TelemetryLabel.Text = "AI: Profil Auto | 0 İmza | 0 Oda"
-    TelemetryLabel.TextColor3 = Color3.fromRGB(140, 152, 175)
-    TelemetryLabel.Font = Enum.Font.Gotham
-    TelemetryLabel.TextSize = 10
-    TelemetryLabel.TextXAlignment = Enum.TextXAlignment.Left
-    TelemetryLabel.TextTruncate = Enum.TextTruncate.AtEnd
-    TelemetryLabel.Parent = StatusBox
-    UI.TelemetryLabel = TelemetryLabel
-
-    local function makeBtn(props)
-        local btn = Instance.new("TextButton")
-        btn.Size = props.Size
-        btn.Position = props.Position
-        btn.BackgroundColor3 = props.Color
-        btn.Text = props.Text
-        btn.TextColor3 = props.TextColor or Color3.fromRGB(255, 255, 255)
-        btn.Font = props.Font or Enum.Font.GothamBold
-        btn.TextSize = props.TextSize or 11
-        btn.AutoButtonColor = true
-        btn.Parent = MainFrame
-        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, props.Radius or 6)
-        return btn
-    end
-
-    -- 1. Ana Devriye Başlat / Durdur
-    UI.ToggleBtn = makeBtn({
-        Size = UDim2.new(1, -24, 0, 36),
-        Position = UDim2.new(0, 12, 0, 144),
-        Color = Color3.fromRGB(44, 168, 96),
-        Text = "DEVRİYE VE TOPLAMAYI BAŞLAT",
-        TextSize = 12,
-        Radius = 8,
-    })
-
-    -- 2. Hareket Modu & Noclip
-    UI.ModeBtn = makeBtn({
-        Size = UDim2.new(0.62, -15, 0, 31),
-        Position = UDim2.new(0, 12, 0, 186),
-        Color = Color3.fromRGB(44, 49, 63),
-        Text = (CONFIG.MovementMode == "Teleport") and "Hareket: Teleport" or "Hareket: Tween (Akıcı)",
-        TextColor3 = Color3.fromRGB(230, 235, 245),
-        Font = Enum.Font.GothamMedium,
-        Radius = 8,
-    })
-
-    UI.NoclipBtn = makeBtn({
-        Size = UDim2.new(0.38, -15, 0, 31),
-        Position = UDim2.new(0.62, 3, 0, 186),
-        Color = CONFIG.NoclipOnMove and Color3.fromRGB(46, 145, 95) or Color3.fromRGB(120, 55, 65),
-        Text = CONFIG.NoclipOnMove and "Noclip: AÇIK" or "Noclip: KAPALI",
-        Radius = 8,
-    })
-
-    -- 3. Bölge Ekle & Yakındaki Kanıtı Öğren
-    UI.AddZoneBtn = makeBtn({
-        Size = UDim2.new(0.5, -15, 0, 31),
-        Position = UDim2.new(0, 12, 0, 223),
-        Color = Color3.fromRGB(55, 110, 175),
-        Text = "+ Burayı Bölge Ekle",
-    })
-
-    UI.LearnBtn = makeBtn({
-        Size = UDim2.new(0.5, -15, 0, 31),
-        Position = UDim2.new(0.5, 3, 0, 223),
-        Color = Color3.fromRGB(165, 95, 45),
-        Text = "Yakındaki Kanıtı Öğren",
-    })
-
-    -- 4. Doğrulanmış Sayaç Kontrolü (-1 / +1 / Eşitle) + Tekneye Teslim Et
-    UI.MinusBtn = makeBtn({
-        Size = UDim2.new(0, 34, 0, 31),
-        Position = UDim2.new(0, 12, 0, 260),
-        Color = Color3.fromRGB(52, 57, 72),
-        Text = "-1",
-        TextSize = 11,
-    })
-
-    UI.PlusBtn = makeBtn({
-        Size = UDim2.new(0, 34, 0, 31),
-        Position = UDim2.new(0, 50, 0, 260),
-        Color = Color3.fromRGB(52, 57, 72),
-        Text = "+1",
-        TextSize = 11,
-    })
-
-    UI.SyncCountBtn = makeBtn({
-        Size = UDim2.new(0, 46, 0, 31),
-        Position = UDim2.new(0, 88, 0, 260),
-        Color = Color3.fromRGB(70, 78, 98),
-        Text = "Say",
-        TextSize = 10,
-    })
-
-    UI.GoBoatBtn = makeBtn({
-        Size = UDim2.new(1, -152, 0, 31),
-        Position = UDim2.new(0, 140, 0, 260),
-        Color = Color3.fromRGB(60, 115, 200),
-        Text = "Tekneye Teslim Et",
-    })
-
-    -- 5. Tekne Doğrulama & Tekneye Git
-    UI.VerifyBoatBtn = makeBtn({
-        Size = UDim2.new(0.5, -15, 0, 30),
-        Position = UDim2.new(0, 12, 0, 297),
-        Color = Color3.fromRGB(40, 130, 165),
-        Text = "Tekneyi Doğrula",
-    })
-
-    UI.GoToBoatOnlyBtn = makeBtn({
-        Size = UDim2.new(0.5, -15, 0, 30),
-        Position = UDim2.new(0.5, 3, 0, 297),
-        Color = Color3.fromRGB(48, 102, 175),
-        Text = "Tekneye Git",
-    })
-
-    -- 6. Tekne Konumu Kaydet
-    UI.SaveBoatBtn = makeBtn({
-        Size = UDim2.new(1, -24, 0, 30),
-        Position = UDim2.new(0, 12, 0, 333),
-        Color = Color3.fromRGB(32, 138, 145),
-        Text = "Tekne / Deposit Konumu Kaydet",
-    })
-
-    -- 7. Oda / Bölge Listesini Yeniden Tara
-    UI.RebuildZonesBtn = makeBtn({
-        Size = UDim2.new(1, -24, 0, 30),
-        Position = UDim2.new(0, 12, 0, 369),
-        Color = Color3.fromRGB(65, 55, 85),
-        Text = "Oda / Bölge Listesini Yeniden Tara",
-        TextColor3 = Color3.fromRGB(235, 235, 245),
-        Font = Enum.Font.GothamMedium,
-    })
-
-    -- 8. Cooldown Tazele (AI) & Asansör Kaydet
-    UI.CooldownBtn = makeBtn({
-        Size = UDim2.new(0.64, -15, 0, 30),
-        Position = UDim2.new(0, 12, 0, 405),
-        Color = Color3.fromRGB(130, 78, 205),
-        Text = "Cooldown Tazele (AI)",
-    })
-
-    UI.SaveElevatorBtn = makeBtn({
-        Size = UDim2.new(0.36, -15, 0, 30),
-        Position = UDim2.new(0.64, 3, 0, 405),
-        Color = Color3.fromRGB(78, 62, 118),
-        Text = "Asansör Kaydet",
-        TextColor3 = Color3.fromRGB(235, 235, 245),
-        TextSize = 10,
-    })
-
-    local FooterLabel = Instance.new("TextLabel")
-    FooterLabel.Size = UDim2.new(1, -24, 0, 20)
-    FooterLabel.Position = UDim2.new(0, 12, 0, 444)
-    FooterLabel.BackgroundTransparency = 1
-    FooterLabel.Text = "SGX İkonu veya [RightCtrl] ile Gizle/Aç"
-    FooterLabel.TextColor3 = Color3.fromRGB(120, 130, 145)
-    FooterLabel.Font = Enum.Font.Gotham
-    FooterLabel.TextSize = 11
-    FooterLabel.Parent = MainFrame
-end
-
--- ==========================================
--- 12. GLOBAL UI GÜNCELLEME FONKSİYONLARI
--- (Çekirdek motor tarafından doğrudan çağrılır)
--- ==========================================
-local function countDictKeys(tbl)
-    if type(tbl) ~= "table" then return 0 end
-    local n = 0
-    for _ in pairs(tbl) do n += 1 end
-    return n
-end
-
-function updateUIStatus(text)
-    if UI and UI.StatusLabel and UI.StatusLabel.Parent then
-        UI.StatusLabel.Text = "Durum: " .. tostring(text)
-    end
-end
-
-function updateUIZone(text)
-    if text ~= nil then
-        local clean = tostring(text)
-        -- Çekirdekten "| Tekne: ..." eki geldiyse çift yazımı önle
-        local stripped = string.match(clean, "^(.-)%s*|%s*Tekne:")
-        UIState.ZoneText = stripped or clean
-    end
-    if UI and UI.ZoneLabel and UI.ZoneLabel.Parent then
-        UI.ZoneLabel.Text = "Bölge: " .. UIState.ZoneText .. " | Tekne: " .. UIState.BoatText
-    end
-end
-
-function updateUIBoat(text)
-    if text ~= nil then
-        UIState.BoatText = tostring(text)
-    end
-    if UI and UI.ZoneLabel and UI.ZoneLabel.Parent then
-        UI.ZoneLabel.Text = "Bölge: " .. UIState.ZoneText .. " | Tekne: " .. UIState.BoatText
-    end
-end
-
-function updateUICounter(count, sourceTag)
-    local val = math.max(0, math.floor(tonumber(count) or 0))
-    State.CurrentCollected = val
-    if sourceTag then
-        UIState.CounterSource = tostring(sourceTag)
-    end
-    if UI and UI.CounterLabel and UI.CounterLabel.Parent then
-        local target = tonumber(CONFIG.TargetEvidenceCount) or 5
-        UI.CounterLabel.Text = string.format(
-            "Doğrulanmış Kanıt: %d / %d (%s)",
-            val, target, UIState.CounterSource
-        )
-    end
-end
-
-function updateAITelemetry()
-    if not (UI and UI.TelemetryLabel and UI.TelemetryLabel.Parent) then return end
-    local profileName = "Auto"
-    if State.AI and State.AI.Engine and State.AI.Engine.GetActiveProfile then
-        local _, activeName = State.AI.Engine.GetActiveProfile()
-        if activeName then profileName = activeName end
-    end
-    local sigCount = countDictKeys(State.LearnedEvidenceNames)
-        + countDictKeys(State.LearnedMeshIds)
-        + countDictKeys(State.LearnedPromptTexts)
-    local zoneCount = #(State.PatrolZones or {})
-    local cdStages = countDictKeys(State.CooldownMemory and State.CooldownMemory.LearnedStages)
-    UI.TelemetryLabel.Text = string.format(
-        "AI: %s | %d İmza | %d Oda | Asansör: %d",
-        profileName, sigCount, zoneCount, cdStages
-    )
-end
-
-function updateFloatingIndicator()
-    if not (UI and UI.FloatingBtn and UI.FloatingBtn.Parent) then return end
-    local accent
-    if State.CooldownRefreshing then
-        accent = Color3.fromRGB(155, 95, 235)
-    elseif genv.AutoDetective or State.LoopRunning then
-        accent = Color3.fromRGB(48, 195, 110)
-    else
-        accent = Color3.fromRGB(235, 64, 90)
-    end
-    UI.FloatingBtn.TextColor3 = accent
-    if UI.FloatStroke and UI.FloatStroke.Parent then
-        UI.FloatStroke.Color = accent
-    end
-end
-
 -- ==========================================
 -- 1. SERVİSLER, OTURUM TEMİZLİĞİ, CONFIG VE GÜVENLİ UI BAĞLAMI
 -- ==========================================
@@ -5873,6 +5370,508 @@ task.spawn(function()
     syncBackpackGuiCounter()
     buildPatrolZones()
 end)
+
+-- ==========================================
+-- 11. ARAYÜZ (GUI) OLUŞTURMA (V6 - ÇEKİRDEK UYUMLU)
+-- ==========================================
+if genv.SGX_ActiveScreenGui and genv.SGX_ActiveScreenGui.Parent then
+    pcall(function() genv.SGX_ActiveScreenGui:Destroy() end)
+end
+
+UI = {}
+State.UI = UI
+
+local UIState = {
+    ZoneText = "Taranıyor...",
+    BoatText = "Taranıyor...",
+    CounterSource = "Doğrulanan",
+}
+
+ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "SGX_DetectiveV370_" .. tostring(math.random(1000, 9999))
+ScreenGui.ResetOnSpawn = false
+ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+UI.ScreenGui = ScreenGui
+genv.SGX_ActiveScreenGui = ScreenGui
+
+do
+    local function mountGui(gui)
+        if typeof(gethui) == "function" then
+            local ok, hui = pcall(gethui)
+            if ok and hui then
+                gui.Parent = hui
+                return
+            end
+        end
+        if typeof(syn) == "table" and typeof(syn.protect_gui) == "function" then
+            pcall(syn.protect_gui, gui)
+        end
+        local coreGuiService = CoreGui or game:GetService("CoreGui")
+        local okCore = pcall(function()
+            gui.Parent = coreGuiService
+        end)
+        if not okCore then
+            local lp = LocalPlayer or game:GetService("Players").LocalPlayer
+            gui.Parent = lp:WaitForChild("PlayerGui")
+        end
+    end
+
+    mountGui(ScreenGui)
+end
+
+do
+    local FloatingBtn = Instance.new("TextButton")
+    FloatingBtn.Size = UDim2.new(0, 46, 0, 46)
+    FloatingBtn.Position = UDim2.new(0, 15, 0.5, -23)
+    FloatingBtn.BackgroundColor3 = Color3.fromRGB(24, 26, 34)
+    FloatingBtn.Text = "SGX"
+    FloatingBtn.TextColor3 = Color3.fromRGB(235, 64, 90)
+    FloatingBtn.Font = Enum.Font.GothamBold
+    FloatingBtn.TextSize = 14
+    FloatingBtn.Parent = ScreenGui
+    FloatingBtn.ZIndex = 10
+    Instance.new("UICorner", FloatingBtn).CornerRadius = UDim.new(1, 0)
+
+    local FloatStroke = Instance.new("UIStroke")
+    FloatStroke.Color = Color3.fromRGB(235, 64, 90)
+    FloatStroke.Thickness = 1.6
+    FloatStroke.Parent = FloatingBtn
+    UI.FloatingBtn = FloatingBtn
+    UI.FloatStroke = FloatStroke
+
+    local MainFrame = Instance.new("Frame")
+    MainFrame.Size = UDim2.new(0, 344, 0, 474)
+    MainFrame.Position = UDim2.new(0.5, -172, 0.12, 0)
+    MainFrame.BackgroundColor3 = Color3.fromRGB(18, 20, 26)
+    MainFrame.BorderSizePixel = 0
+    MainFrame.Active = true
+    MainFrame.Visible = true
+    MainFrame.Parent = ScreenGui
+    Instance.new("UICorner", MainFrame).CornerRadius = UDim.new(0, 10)
+
+    local MainStroke = Instance.new("UIStroke")
+    MainStroke.Color = Color3.fromRGB(235, 64, 90)
+    MainStroke.Thickness = 1.5
+    MainStroke.Parent = MainFrame
+    UI.MainFrame = MainFrame
+
+    -- FloatingBtn sürükle / tıkla (sızıntısız bağlantı yönetimi)
+    local dragFloatToggle, dragFloatMoved, dragFloatInput, dragFloatStart, floatStartPos
+    table.insert(State.Connections, FloatingBtn.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragFloatToggle = true
+            dragFloatMoved = false
+            dragFloatStart = input.Position
+            floatStartPos = FloatingBtn.Position
+            local endConn
+            endConn = input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragFloatToggle = false
+                    if endConn then endConn:Disconnect() end
+                    if not dragFloatMoved then
+                        MainFrame.Visible = not MainFrame.Visible
+                    end
+                end
+            end)
+        end
+    end))
+
+    table.insert(State.Connections, FloatingBtn.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            dragFloatInput = input
+        end
+    end))
+
+    table.insert(State.Connections, UserInputService.InputChanged:Connect(function(input)
+        if input == dragFloatInput and dragFloatToggle then
+            local delta = input.Position - dragFloatStart
+            if delta.Magnitude > 8 then
+                dragFloatMoved = true
+                FloatingBtn.Position = UDim2.new(
+                    floatStartPos.X.Scale,
+                    floatStartPos.X.Offset + delta.X,
+                    floatStartPos.Y.Scale,
+                    floatStartPos.Y.Offset + delta.Y
+                )
+            end
+        end
+    end))
+
+    local TopBar = Instance.new("Frame")
+    TopBar.Size = UDim2.new(1, 0, 0, 36)
+    TopBar.BackgroundColor3 = Color3.fromRGB(28, 31, 40)
+    TopBar.BorderSizePixel = 0
+    TopBar.Parent = MainFrame
+    Instance.new("UICorner", TopBar).CornerRadius = UDim.new(0, 10)
+
+    local TitleLabel = Instance.new("TextLabel")
+    TitleLabel.Size = UDim2.new(1, -76, 1, 0)
+    TitleLabel.Position = UDim2.new(0, 12, 0, 0)
+    TitleLabel.BackgroundTransparency = 1
+    TitleLabel.Text = "SQUID GAME X | Dedektif V3.7.0"
+    TitleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
+    TitleLabel.Font = Enum.Font.GothamBold
+    TitleLabel.TextSize = 12
+    TitleLabel.TextXAlignment = Enum.TextXAlignment.Left
+    TitleLabel.Parent = TopBar
+
+    local MinBtn = Instance.new("TextButton")
+    MinBtn.Size = UDim2.new(0, 26, 0, 26)
+    MinBtn.Position = UDim2.new(1, -59, 0, 5)
+    MinBtn.BackgroundColor3 = Color3.fromRGB(60, 115, 200)
+    MinBtn.Text = "-"
+    MinBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    MinBtn.Font = Enum.Font.GothamBold
+    MinBtn.TextSize = 16
+    MinBtn.Parent = TopBar
+    Instance.new("UICorner", MinBtn).CornerRadius = UDim.new(0, 6)
+    UI.MinBtn = MinBtn
+
+    local CloseBtn = Instance.new("TextButton")
+    CloseBtn.Size = UDim2.new(0, 26, 0, 26)
+    CloseBtn.Position = UDim2.new(1, -31, 0, 5)
+    CloseBtn.BackgroundColor3 = Color3.fromRGB(210, 50, 70)
+    CloseBtn.Text = "X"
+    CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+    CloseBtn.Font = Enum.Font.GothamBold
+    CloseBtn.TextSize = 12
+    CloseBtn.Parent = TopBar
+    Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0, 6)
+    UI.CloseBtn = CloseBtn
+
+    -- TopBar sürükleme
+    local dragging, dragInput, dragStart, startPos
+    table.insert(State.Connections, TopBar.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            dragStart = input.Position
+            startPos = MainFrame.Position
+            local endConn
+            endConn = input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                    if endConn then endConn:Disconnect() end
+                end
+            end)
+        end
+    end))
+
+    table.insert(State.Connections, TopBar.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+            dragInput = input
+        end
+    end))
+
+    table.insert(State.Connections, UserInputService.InputChanged:Connect(function(input)
+        if input == dragInput and dragging then
+            local delta = input.Position - dragStart
+            MainFrame.Position = UDim2.new(
+                startPos.X.Scale,
+                startPos.X.Offset + delta.X,
+                startPos.Y.Scale,
+                startPos.Y.Offset + delta.Y
+            )
+        end
+    end))
+
+    -- Durum, Bölge/Tekne, Doğrulanmış Sayaç ve AI Telemetri Kutusu
+    local StatusBox = Instance.new("Frame")
+    StatusBox.Size = UDim2.new(1, -24, 0, 92)
+    StatusBox.Position = UDim2.new(0, 12, 0, 44)
+    StatusBox.BackgroundColor3 = Color3.fromRGB(26, 29, 38)
+    StatusBox.BorderSizePixel = 0
+    StatusBox.Parent = MainFrame
+    Instance.new("UICorner", StatusBox).CornerRadius = UDim.new(0, 8)
+
+    local StatusLabel = Instance.new("TextLabel")
+    StatusLabel.Size = UDim2.new(1, -16, 0, 20)
+    StatusLabel.Position = UDim2.new(0, 8, 0, 5)
+    StatusLabel.BackgroundTransparency = 1
+    StatusLabel.Text = "Durum: Hazır"
+    StatusLabel.TextColor3 = Color3.fromRGB(200, 210, 228)
+    StatusLabel.Font = Enum.Font.GothamMedium
+    StatusLabel.TextSize = 11
+    StatusLabel.TextXAlignment = Enum.TextXAlignment.Left
+    StatusLabel.TextTruncate = Enum.TextTruncate.AtEnd
+    StatusLabel.Parent = StatusBox
+    UI.StatusLabel = StatusLabel
+
+    local ZoneLabel = Instance.new("TextLabel")
+    ZoneLabel.Size = UDim2.new(1, -16, 0, 19)
+    ZoneLabel.Position = UDim2.new(0, 8, 0, 26)
+    ZoneLabel.BackgroundTransparency = 1
+    ZoneLabel.Text = "Bölge: Taranıyor... | Tekne: Taranıyor..."
+    ZoneLabel.TextColor3 = Color3.fromRGB(130, 200, 255)
+    ZoneLabel.Font = Enum.Font.Gotham
+    ZoneLabel.TextSize = 11
+    ZoneLabel.TextXAlignment = Enum.TextXAlignment.Left
+    ZoneLabel.TextTruncate = Enum.TextTruncate.AtEnd
+    ZoneLabel.Parent = StatusBox
+    UI.ZoneLabel = ZoneLabel
+
+    local CounterLabel = Instance.new("TextLabel")
+    CounterLabel.Size = UDim2.new(1, -16, 0, 20)
+    CounterLabel.Position = UDim2.new(0, 8, 0, 47)
+    CounterLabel.BackgroundTransparency = 1
+    CounterLabel.Text = string.format("Doğrulanmış Kanıt: %d / %d", State.CurrentCollected or 0, CONFIG.TargetEvidenceCount or 5)
+    CounterLabel.TextColor3 = Color3.fromRGB(255, 205, 85)
+    CounterLabel.Font = Enum.Font.GothamBold
+    CounterLabel.TextSize = 12
+    CounterLabel.TextXAlignment = Enum.TextXAlignment.Left
+    CounterLabel.Parent = StatusBox
+    UI.CounterLabel = CounterLabel
+
+    local TelemetryLabel = Instance.new("TextLabel")
+    TelemetryLabel.Size = UDim2.new(1, -16, 0, 18)
+    TelemetryLabel.Position = UDim2.new(0, 8, 0, 69)
+    TelemetryLabel.BackgroundTransparency = 1
+    TelemetryLabel.Text = "AI: Profil Auto | 0 İmza | 0 Oda"
+    TelemetryLabel.TextColor3 = Color3.fromRGB(140, 152, 175)
+    TelemetryLabel.Font = Enum.Font.Gotham
+    TelemetryLabel.TextSize = 10
+    TelemetryLabel.TextXAlignment = Enum.TextXAlignment.Left
+    TelemetryLabel.TextTruncate = Enum.TextTruncate.AtEnd
+    TelemetryLabel.Parent = StatusBox
+    UI.TelemetryLabel = TelemetryLabel
+
+    local function makeBtn(props)
+        local btn = Instance.new("TextButton")
+        btn.Size = props.Size
+        btn.Position = props.Position
+        btn.BackgroundColor3 = props.Color
+        btn.Text = props.Text
+        btn.TextColor3 = props.TextColor or Color3.fromRGB(255, 255, 255)
+        btn.Font = props.Font or Enum.Font.GothamBold
+        btn.TextSize = props.TextSize or 11
+        btn.AutoButtonColor = true
+        btn.Parent = MainFrame
+        Instance.new("UICorner", btn).CornerRadius = UDim.new(0, props.Radius or 6)
+        return btn
+    end
+
+    -- 1. Ana Devriye Başlat / Durdur
+    UI.ToggleBtn = makeBtn({
+        Size = UDim2.new(1, -24, 0, 36),
+        Position = UDim2.new(0, 12, 0, 144),
+        Color = Color3.fromRGB(44, 168, 96),
+        Text = "DEVRİYE VE TOPLAMAYI BAŞLAT",
+        TextSize = 12,
+        Radius = 8,
+    })
+
+    -- 2. Hareket Modu & Noclip
+    UI.ModeBtn = makeBtn({
+        Size = UDim2.new(0.62, -15, 0, 31),
+        Position = UDim2.new(0, 12, 0, 186),
+        Color = Color3.fromRGB(44, 49, 63),
+        Text = (CONFIG.MovementMode == "Teleport") and "Hareket: Teleport" or "Hareket: Tween (Akıcı)",
+        TextColor3 = Color3.fromRGB(230, 235, 245),
+        Font = Enum.Font.GothamMedium,
+        Radius = 8,
+    })
+
+    UI.NoclipBtn = makeBtn({
+        Size = UDim2.new(0.38, -15, 0, 31),
+        Position = UDim2.new(0.62, 3, 0, 186),
+        Color = CONFIG.NoclipOnMove and Color3.fromRGB(46, 145, 95) or Color3.fromRGB(120, 55, 65),
+        Text = CONFIG.NoclipOnMove and "Noclip: AÇIK" or "Noclip: KAPALI",
+        Radius = 8,
+    })
+
+    -- 3. Bölge Ekle & Yakındaki Kanıtı Öğren
+    UI.AddZoneBtn = makeBtn({
+        Size = UDim2.new(0.5, -15, 0, 31),
+        Position = UDim2.new(0, 12, 0, 223),
+        Color = Color3.fromRGB(55, 110, 175),
+        Text = "+ Burayı Bölge Ekle",
+    })
+
+    UI.LearnBtn = makeBtn({
+        Size = UDim2.new(0.5, -15, 0, 31),
+        Position = UDim2.new(0.5, 3, 0, 223),
+        Color = Color3.fromRGB(165, 95, 45),
+        Text = "Yakındaki Kanıtı Öğren",
+    })
+
+    -- 4. Doğrulanmış Sayaç Kontrolü (-1 / +1 / Eşitle) + Tekneye Teslim Et
+    UI.MinusBtn = makeBtn({
+        Size = UDim2.new(0, 34, 0, 31),
+        Position = UDim2.new(0, 12, 0, 260),
+        Color = Color3.fromRGB(52, 57, 72),
+        Text = "-1",
+        TextSize = 11,
+    })
+
+    UI.PlusBtn = makeBtn({
+        Size = UDim2.new(0, 34, 0, 31),
+        Position = UDim2.new(0, 50, 0, 260),
+        Color = Color3.fromRGB(52, 57, 72),
+        Text = "+1",
+        TextSize = 11,
+    })
+
+    UI.SyncCountBtn = makeBtn({
+        Size = UDim2.new(0, 46, 0, 31),
+        Position = UDim2.new(0, 88, 0, 260),
+        Color = Color3.fromRGB(70, 78, 98),
+        Text = "Say",
+        TextSize = 10,
+    })
+
+    UI.GoBoatBtn = makeBtn({
+        Size = UDim2.new(1, -152, 0, 31),
+        Position = UDim2.new(0, 140, 0, 260),
+        Color = Color3.fromRGB(60, 115, 200),
+        Text = "Tekneye Teslim Et",
+    })
+
+    -- 5. Tekne Doğrulama & Tekneye Git
+    UI.VerifyBoatBtn = makeBtn({
+        Size = UDim2.new(0.5, -15, 0, 30),
+        Position = UDim2.new(0, 12, 0, 297),
+        Color = Color3.fromRGB(40, 130, 165),
+        Text = "Tekneyi Doğrula",
+    })
+
+    UI.GoToBoatOnlyBtn = makeBtn({
+        Size = UDim2.new(0.5, -15, 0, 30),
+        Position = UDim2.new(0.5, 3, 0, 297),
+        Color = Color3.fromRGB(48, 102, 175),
+        Text = "Tekneye Git",
+    })
+
+    -- 6. Tekne Konumu Kaydet
+    UI.SaveBoatBtn = makeBtn({
+        Size = UDim2.new(1, -24, 0, 30),
+        Position = UDim2.new(0, 12, 0, 333),
+        Color = Color3.fromRGB(32, 138, 145),
+        Text = "Tekne / Deposit Konumu Kaydet",
+    })
+
+    -- 7. Oda / Bölge Listesini Yeniden Tara
+    UI.RebuildZonesBtn = makeBtn({
+        Size = UDim2.new(1, -24, 0, 30),
+        Position = UDim2.new(0, 12, 0, 369),
+        Color = Color3.fromRGB(65, 55, 85),
+        Text = "Oda / Bölge Listesini Yeniden Tara",
+        TextColor3 = Color3.fromRGB(235, 235, 245),
+        Font = Enum.Font.GothamMedium,
+    })
+
+    -- 8. Cooldown Tazele (AI) & Asansör Kaydet
+    UI.CooldownBtn = makeBtn({
+        Size = UDim2.new(0.64, -15, 0, 30),
+        Position = UDim2.new(0, 12, 0, 405),
+        Color = Color3.fromRGB(130, 78, 205),
+        Text = "Cooldown Tazele (AI)",
+    })
+
+    UI.SaveElevatorBtn = makeBtn({
+        Size = UDim2.new(0.36, -15, 0, 30),
+        Position = UDim2.new(0.64, 3, 0, 405),
+        Color = Color3.fromRGB(78, 62, 118),
+        Text = "Asansör Kaydet",
+        TextColor3 = Color3.fromRGB(235, 235, 245),
+        TextSize = 10,
+    })
+
+    local FooterLabel = Instance.new("TextLabel")
+    FooterLabel.Size = UDim2.new(1, -24, 0, 20)
+    FooterLabel.Position = UDim2.new(0, 12, 0, 444)
+    FooterLabel.BackgroundTransparency = 1
+    FooterLabel.Text = "SGX İkonu veya [RightCtrl] ile Gizle/Aç"
+    FooterLabel.TextColor3 = Color3.fromRGB(120, 130, 145)
+    FooterLabel.Font = Enum.Font.Gotham
+    FooterLabel.TextSize = 11
+    FooterLabel.Parent = MainFrame
+end
+
+-- ==========================================
+-- 12. GLOBAL UI GÜNCELLEME FONKSİYONLARI
+-- (Çekirdek motor tarafından doğrudan çağrılır)
+-- ==========================================
+local function countDictKeys(tbl)
+    if type(tbl) ~= "table" then return 0 end
+    local n = 0
+    for _ in pairs(tbl) do n += 1 end
+    return n
+end
+
+function updateUIStatus(text)
+    if UI and UI.StatusLabel and UI.StatusLabel.Parent then
+        UI.StatusLabel.Text = "Durum: " .. tostring(text)
+    end
+end
+
+function updateUIZone(text)
+    if text ~= nil then
+        local clean = tostring(text)
+        -- Çekirdekten "| Tekne: ..." eki geldiyse çift yazımı önle
+        local stripped = string.match(clean, "^(.-)%s*|%s*Tekne:")
+        UIState.ZoneText = stripped or clean
+    end
+    if UI and UI.ZoneLabel and UI.ZoneLabel.Parent then
+        UI.ZoneLabel.Text = "Bölge: " .. UIState.ZoneText .. " | Tekne: " .. UIState.BoatText
+    end
+end
+
+function updateUIBoat(text)
+    if text ~= nil then
+        UIState.BoatText = tostring(text)
+    end
+    if UI and UI.ZoneLabel and UI.ZoneLabel.Parent then
+        UI.ZoneLabel.Text = "Bölge: " .. UIState.ZoneText .. " | Tekne: " .. UIState.BoatText
+    end
+end
+
+function updateUICounter(count, sourceTag)
+    local val = math.max(0, math.floor(tonumber(count) or 0))
+    State.CurrentCollected = val
+    if sourceTag then
+        UIState.CounterSource = tostring(sourceTag)
+    end
+    if UI and UI.CounterLabel and UI.CounterLabel.Parent then
+        local target = tonumber(CONFIG.TargetEvidenceCount) or 5
+        UI.CounterLabel.Text = string.format(
+            "Doğrulanmış Kanıt: %d / %d (%s)",
+            val, target, UIState.CounterSource
+        )
+    end
+end
+
+function updateAITelemetry()
+    if not (UI and UI.TelemetryLabel and UI.TelemetryLabel.Parent) then return end
+    local profileName = "Auto"
+    if State.AI and State.AI.Engine and State.AI.Engine.GetActiveProfile then
+        local _, activeName = State.AI.Engine.GetActiveProfile()
+        if activeName then profileName = activeName end
+    end
+    local sigCount = countDictKeys(State.LearnedEvidenceNames)
+        + countDictKeys(State.LearnedMeshIds)
+        + countDictKeys(State.LearnedPromptTexts)
+    local zoneCount = #(State.PatrolZones or {})
+    local cdStages = countDictKeys(State.CooldownMemory and State.CooldownMemory.LearnedStages)
+    UI.TelemetryLabel.Text = string.format(
+        "AI: %s | %d İmza | %d Oda | Asansör: %d",
+        profileName, sigCount, zoneCount, cdStages
+    )
+end
+
+function updateFloatingIndicator()
+    if not (UI and UI.FloatingBtn and UI.FloatingBtn.Parent) then return end
+    local accent
+    if State.CooldownRefreshing then
+        accent = Color3.fromRGB(155, 95, 235)
+    elseif genv.AutoDetective or State.LoopRunning then
+        accent = Color3.fromRGB(48, 195, 110)
+    else
+        accent = Color3.fromRGB(235, 64, 90)
+    end
+    UI.FloatingBtn.TextColor3 = accent
+    if UI.FloatStroke and UI.FloatStroke.Parent then
+        UI.FloatStroke.Color = accent
+    end
+end
 
 -- ==========================================
 -- 13. BUTON BAĞLANTILARI VE TEMİZLİK (V6)
