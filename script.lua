@@ -2,25 +2,26 @@
 -- ROBLOX SQUID GAME X - DEDEKTİF V3.6.2 (FIX)
 -- Font Fix + Tam Kelime Filtresi + Hitbox & Tekne Düzeltmesi
 -- ==========================================
+-- ==========================================
+-- 0. BAŞLATMA, SERVİSLER VE GÜVENLİ TEMİZLİK (V6)
+-- ==========================================
 if not game:IsLoaded() then
     game.Loaded:Wait()
 end
 
 local genv = (typeof(getgenv) == "function" and getgenv()) or _G
 
+-- Önceki oturumdan kalan tüm motor, bağlantı ve arayüzü temizle
 if typeof(genv.DetectiveCleanup) == "function" then
     pcall(genv.DetectiveCleanup)
 end
 
 local function getService(serviceName)
-    local service = game:GetService(serviceName)
-    if typeof(cloneref) == "function" then
-        local ok, cloned = pcall(cloneref, service)
-        if ok and cloned then
-            return cloned
-        end
+    local ok, service = pcall(game.GetService, game, serviceName)
+    if ok and service then
+        return service
     end
-    return service
+    return game:GetService(serviceName)
 end
 
 local Players = getService("Players")
@@ -29,16 +30,37 @@ local TweenService = getService("TweenService")
 local RunService = getService("RunService")
 local UserInputService = getService("UserInputService")
 local VirtualUser = getService("VirtualUser")
+local HttpService = getService("HttpService")
+local ReplicatedStorage = getService("ReplicatedStorage")
 local CoreGui = getService("CoreGui")
 
-local LocalPlayer = Players.LocalPlayer or Players.PlayerAdded:Wait()
+local LocalPlayer = Players.LocalPlayer
+while not LocalPlayer do
+    Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
+    LocalPlayer = Players.LocalPlayer
+end
+
+local function makeWeakKeyTable()
+    return setmetatable({}, { __mode = "k" })
+end
 
 -- ==========================================
 -- AYARLAR, FİLTRELER VE BÖLGE TANIMLARI
 -- ==========================================
 genv.AutoDetective = false
 
-local CONFIG = {
+CONFIG = {
+    -- Hedef ve hareket ayarları
+    TargetEvidenceCount = 8,
+    MovementMode = "Tween", -- "Tween" | "Teleport"
+    TweenSpeed = 75,
+    ZoneScanRadius = 95,
+    MaxUnknownPropSize = 6.5,
+    RetryInteractCount = 3,
+    NoclipOnMove = true,
+    OffsetDistance = Vector3.new(0, 1.2, 1.2),
+
+    -- Kanıt algılama anahtar kelimeleri
     EvidenceNames = {
         "evidence", "clue", "kanit", "kanıt", "document", "dossier",
         "notebook", "file", "briefcase", "binder", "casefile", "secret",
@@ -46,13 +68,15 @@ local CONFIG = {
         "tape", "usb", "flashdrive", "harddrive", "phone", "laptop", "diary",
         "keycard", "accesscard", "blueprint", "ledger", "letter", "note",
         "report", "vial", "sample", "syringe", "badge", "idcard", "paper",
-        "folder", "photo", "photograph", "cassette", "disk", "microfilm"
+        "folder", "photo", "photograph", "cassette", "disk", "microfilm",
     },
     EvidencePromptKeywords = {
         "evidence", "clue", "kanıt", "kanit", "document", "file", "dossier",
         "collect evidence", "pick up evidence", "take evidence", "investigate",
-        "kanıtı al", "kanıt topla", "incele"
+        "kanıtı al", "kanıt topla", "incele",
     },
+
+    -- Etkileşim ve dekor kara listeleri
     PromptBlacklist = {
         "door", "kapı", "sit", "otur", "bed", "sleep", "uyu", "locker", "dolap",
         "hide", "saklan", "shop", "market", "buy", "satın", "equip", "armor",
@@ -61,7 +85,7 @@ local CONFIG = {
         "carry", "taşı", "vote", "elevator", "lift", "cook", "pişir", "fry",
         "boil", "chop", "cut", "serve", "eat", "ye", "drink", "iç", "wash",
         "yıka", "burn", "yak", "incinerate", "bury", "göm", "drive",
-        "passenger", "seat", "steer", "pilot"
+        "passenger", "seat", "steer", "pilot", "lobby", "facility",
     },
     NonEvidencePropBlacklist = {
         "coffin", "tabut", "casket", "body", "corpse", "dead", "ceset", "beden",
@@ -73,8 +97,10 @@ local CONFIG = {
         "buzdolabı", "sink", "lavabo", "ingredient", "malzeme", "chef", "aşçı",
         "kitchenware", "cup", "mug", "glass", "bardak", "spoon", "fork",
         "kaşık", "çatal", "bread", "ekmek", "water", "su", "cuttingboard",
-        "chair", "sandalye", "trash", "garbage", "çöp"
+        "chair", "sandalye", "trash", "garbage", "çöp",
     },
+
+    -- Bölgesel devriye oda anahtar kelimeleri
     RoomZoneKeywords = {
         "guard", "kitchen", "cafeteria", "dining", "cctv", "camera", "security",
         "coffinroom", "coffin_room", "coffin room", "morgue", "incinerator",
@@ -82,65 +108,130 @@ local CONFIG = {
         "mainhall", "waiting", "toilet", "bathroom", "restroom", "wc",
         "washroom", "island", "beach", "dock", "shore", "cliff", "cave",
         "office", "frontman", "vip", "control", "server", "storage", "supply",
-        "janitor", "utility", "medical", "infirmary", "bunk", "dorm", "hallway",
-        "evidencespawn", "cluespawn", "itemspawn"
+        "janitor", "utility", "medical", "infirmary", "bunk", "dorm", "dorms",
+        "hallway", "corridor", "evidencespawn", "cluespawn", "itemspawn",
     },
+
+    -- Genel parça isimleri (AI isim öğrenmesinde yoksayılır)
     GenericObjectNames = {
         ["part"] = true, ["meshpart"] = true, ["model"] = true, ["union"] = true,
         ["unionoperation"] = true, ["handle"] = true, ["attachment"] = true,
-        ["hitbox"] = true, ["interact"] = true, ["prompt"] = true, ["basepart"] = true
+        ["hitbox"] = true, ["interact"] = true, ["prompt"] = true,
+        ["basepart"] = true, ["main"] = true, ["root"] = true, ["primary"] = true,
+        ["prop"] = true, ["object"] = true, ["item"] = true, ["trigger"] = true,
     },
+
+    -- Tekne ve teslimat filtreleri
     BoatNames = {
         "boat", "escapeboat", "detectiveboat", "policeboat", "patrolboat",
         "rescueboat", "coastguard", "tekne", "ship", "gemi", "vessel",
         "yacht", "cruiser", "raft", "skiff", "dinghy", "ferry",
-        "deliverzone", "dropoff"
+        "deliverzone", "dropoff",
     },
     DepositKeywords = {
         "deposit evidence", "deposite evidence", "deposit", "deposite",
         "deliver", "submit", "drop evidence", "place evidence", "put evidence",
-        "store evidence", "teslim", "bırak"
+        "store evidence", "turn in", "dropoff", "teslim", "bırak",
     },
     BoatBlockedKeywords = {
-        "passenger", "driver", "drive", "steer", "pilot", "sit", "otur", "seat", "vehicleseat", "door", "kapı"
+        "passenger", "driver", "drive", "steer", "pilot", "sit", "otur",
+        "seat", "vehicleseat", "door", "kapı", "open door", "close door",
     },
-    TargetEvidenceCount = 8,
-    MovementMode = "Tween",
-    TweenSpeed = 75,
-    ZoneScanRadius = 95,
-    MaxUnknownPropSize = 6.5,
-    RetryInteractCount = 3,
-    NoclipOnMove = true,
-    OffsetDistance = Vector3.new(0, 1.2, 1.2)
 }
 
-local State = {
+-- ==========================================
+-- MERKEZİ DURUM (STATE) VE TEKNE HAFIZASI
+-- ==========================================
+local prevSessionToken = (type(State) == "table" and tonumber(State.SessionToken)) or 0
+
+State = {
+    SessionToken = prevSessionToken,
+    Connections = {},
     PatrolZones = {},
     CustomZones = {},
+
+    -- Kanıt öğrenme ve doğrulama önbellekleri
     LearnedEvidenceNames = {},
     LearnedMeshIds = {},
     LearnedPromptTexts = {},
-    ForceWhitelistObjects = {},
-    TempBlacklist = {},
-    CollectedCache = {},
-    Connections = {},
+    ForceWhitelistObjects = makeWeakKeyTable(),
+    TempBlacklist = makeWeakKeyTable(),
+    CollectedCache = makeWeakKeyTable(),
+    CountedEvidenceObjects = makeWeakKeyTable(),
+
+    -- Sayaç ve devriye durumu
     CurrentCollected = 0,
+    VerifiedCollected = 0,
     CurrentZoneIndex = 1,
     LoopRunning = false,
+    PatrolToken = 0,
+    PatrolThread = nil,
     IsMovingOrInteracting = false,
     WasNoclipping = false,
-    ActiveTween = nil
+    ActiveTween = nil,
+
+    -- Cooldown durumu
+    CooldownRefreshing = false,
+    CooldownToken = 0,
+    CooldownThread = nil,
+    CooldownMemory = {
+        DormsDoorCF = nil,
+        DormsEntryDir = nil,
+        ElevatorPanelOffset = nil,
+        LearnedStages = {},
+    },
+
+    -- Alt motor konteynerleri (1–10. bölümler doldurur)
+    Shared = {},
+    BoatEngine = {},
+    EvidenceCounter = {},
+    PatrolEngine = {},
+    CooldownEngine = {},
+    BoatWatcherActive = true,
+
+    -- Detective AI çekirdek durumu
+    AI = {
+        Engine = {},
+        TotalVisits = 0,
+        ZoneStats = {},
+        ZoneNeighbors = {},
+        ZoneGraphVersion = 0,
+        BuiltGraphVersion = -1,
+        FeatureConfidence = { Mesh = {}, Name = {}, Prompt = {}, Visual = {} },
+        FeatureTimestamps = { Mesh = {}, Name = {}, Prompt = {}, Visual = {} },
+        LiveAlerts = makeWeakKeyTable(),
+        InteractiveRegistry = makeWeakKeyTable(),
+        FailCounts = makeWeakKeyTable(),
+        RegistryPrimed = false,
+        IsBuildingZones = false,
+        LastGlobalDecay = os.time(),
+        SessionStartTime = os.time(),
+        MatchProfile = "Auto",
+        SaveDirty = false,
+        SaveScheduled = false,
+        LastSaveTime = 0,
+        StorageAdapter = nil,
+        TriggerStats = {
+            FireSuccess = 1,
+            FireFail = 0,
+            HoldSuccess = 1,
+            HoldFail = 0,
+        },
+    },
 }
 
-local BoatMemory = {
+BoatMemory = {
     BoatModel = nil,
+    RefPart = nil,
     DepositPrompt = nil,
     DepositPart = nil,
     DepositTouchPart = nil,
     DepositCFrame = nil,
     RelativeOffset = nil,
     Verified = false,
-    ManualLocked = false
+    VerifiedAt = 0,
+    ManualLocked = false,
+    LastDetectSource = nil,
 }
 
 -- ==========================================
