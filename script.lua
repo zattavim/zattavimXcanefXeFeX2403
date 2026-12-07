@@ -145,19 +145,27 @@ local BoatMemory = {
 
 
 -- ==========================================
--- ARAYÜZ (GUI) OLUŞTURMA (V5 - TAM GÜNCEL)
+-- 11. ARAYÜZ (GUI) OLUŞTURMA (V6 - ÇEKİRDEK UYUMLU)
 -- ==========================================
-local UI = {}
+if genv.SGX_ActiveScreenGui and genv.SGX_ActiveScreenGui.Parent then
+    pcall(function() genv.SGX_ActiveScreenGui:Destroy() end)
+end
+
+UI = {}
+State.UI = UI
+
 local UIState = {
     ZoneText = "Taranıyor...",
     BoatText = "Taranıyor...",
+    CounterSource = "Doğrulanan",
 }
 
-local ScreenGui = Instance.new("ScreenGui")
-ScreenGui.Name = "SGX_DetectiveV362_" .. tostring(math.random(1000, 9999))
+ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "SGX_DetectiveV370_" .. tostring(math.random(1000, 9999))
 ScreenGui.ResetOnSpawn = false
 ScreenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 UI.ScreenGui = ScreenGui
+genv.SGX_ActiveScreenGui = ScreenGui
 
 do
     local function mountGui(gui)
@@ -188,7 +196,7 @@ do
     local FloatingBtn = Instance.new("TextButton")
     FloatingBtn.Size = UDim2.new(0, 46, 0, 46)
     FloatingBtn.Position = UDim2.new(0, 15, 0.5, -23)
-    FloatingBtn.BackgroundColor3 = Color3.fromRGB(30, 33, 42)
+    FloatingBtn.BackgroundColor3 = Color3.fromRGB(24, 26, 34)
     FloatingBtn.Text = "SGX"
     FloatingBtn.TextColor3 = Color3.fromRGB(235, 64, 90)
     FloatingBtn.Font = Enum.Font.GothamBold
@@ -199,14 +207,15 @@ do
 
     local FloatStroke = Instance.new("UIStroke")
     FloatStroke.Color = Color3.fromRGB(235, 64, 90)
-    FloatStroke.Thickness = 1.5
+    FloatStroke.Thickness = 1.6
     FloatStroke.Parent = FloatingBtn
     UI.FloatingBtn = FloatingBtn
+    UI.FloatStroke = FloatStroke
 
     local MainFrame = Instance.new("Frame")
-    MainFrame.Size = UDim2.new(0, 340, 0, 420)
-    MainFrame.Position = UDim2.new(0.5, -170, 0.16, 0)
-    MainFrame.BackgroundColor3 = Color3.fromRGB(20, 22, 28)
+    MainFrame.Size = UDim2.new(0, 344, 0, 474)
+    MainFrame.Position = UDim2.new(0.5, -172, 0.12, 0)
+    MainFrame.BackgroundColor3 = Color3.fromRGB(18, 20, 26)
     MainFrame.BorderSizePixel = 0
     MainFrame.Active = true
     MainFrame.Visible = true
@@ -219,7 +228,7 @@ do
     MainStroke.Parent = MainFrame
     UI.MainFrame = MainFrame
 
-    -- FloatingBtn sürükle / tıkla
+    -- FloatingBtn sürükle / tıkla (sızıntısız bağlantı yönetimi)
     local dragFloatToggle, dragFloatMoved, dragFloatInput, dragFloatStart, floatStartPos
     table.insert(State.Connections, FloatingBtn.InputBegan:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -227,9 +236,11 @@ do
             dragFloatMoved = false
             dragFloatStart = input.Position
             floatStartPos = FloatingBtn.Position
-            input.Changed:Connect(function()
+            local endConn
+            endConn = input.Changed:Connect(function()
                 if input.UserInputState == Enum.UserInputState.End then
                     dragFloatToggle = false
+                    if endConn then endConn:Disconnect() end
                     if not dragFloatMoved then
                         MainFrame.Visible = not MainFrame.Visible
                     end
@@ -261,16 +272,16 @@ do
 
     local TopBar = Instance.new("Frame")
     TopBar.Size = UDim2.new(1, 0, 0, 36)
-    TopBar.BackgroundColor3 = Color3.fromRGB(30, 33, 42)
+    TopBar.BackgroundColor3 = Color3.fromRGB(28, 31, 40)
     TopBar.BorderSizePixel = 0
     TopBar.Parent = MainFrame
     Instance.new("UICorner", TopBar).CornerRadius = UDim.new(0, 10)
 
     local TitleLabel = Instance.new("TextLabel")
-    TitleLabel.Size = UDim2.new(1, -75, 1, 0)
+    TitleLabel.Size = UDim2.new(1, -76, 1, 0)
     TitleLabel.Position = UDim2.new(0, 12, 0, 0)
     TitleLabel.BackgroundTransparency = 1
-    TitleLabel.Text = "SQUID GAME X | Dedektif V3.6.5"
+    TitleLabel.Text = "SQUID GAME X | Dedektif V3.7.0"
     TitleLabel.TextColor3 = Color3.fromRGB(255, 255, 255)
     TitleLabel.Font = Enum.Font.GothamBold
     TitleLabel.TextSize = 12
@@ -308,9 +319,11 @@ do
             dragging = true
             dragStart = input.Position
             startPos = MainFrame.Position
-            input.Changed:Connect(function()
+            local endConn
+            endConn = input.Changed:Connect(function()
                 if input.UserInputState == Enum.UserInputState.End then
                     dragging = false
+                    if endConn then endConn:Disconnect() end
                 end
             end)
         end
@@ -334,20 +347,21 @@ do
         end
     end))
 
+    -- Durum, Bölge/Tekne, Doğrulanmış Sayaç ve AI Telemetri Kutusu
     local StatusBox = Instance.new("Frame")
-    StatusBox.Size = UDim2.new(1, -24, 0, 74)
+    StatusBox.Size = UDim2.new(1, -24, 0, 92)
     StatusBox.Position = UDim2.new(0, 12, 0, 44)
-    StatusBox.BackgroundColor3 = Color3.fromRGB(28, 31, 40)
+    StatusBox.BackgroundColor3 = Color3.fromRGB(26, 29, 38)
     StatusBox.BorderSizePixel = 0
     StatusBox.Parent = MainFrame
     Instance.new("UICorner", StatusBox).CornerRadius = UDim.new(0, 8)
 
     local StatusLabel = Instance.new("TextLabel")
-    StatusLabel.Size = UDim2.new(1, -16, 0, 22)
-    StatusLabel.Position = UDim2.new(0, 8, 0, 4)
+    StatusLabel.Size = UDim2.new(1, -16, 0, 20)
+    StatusLabel.Position = UDim2.new(0, 8, 0, 5)
     StatusLabel.BackgroundTransparency = 1
     StatusLabel.Text = "Durum: Hazır"
-    StatusLabel.TextColor3 = Color3.fromRGB(185, 195, 215)
+    StatusLabel.TextColor3 = Color3.fromRGB(200, 210, 228)
     StatusLabel.Font = Enum.Font.GothamMedium
     StatusLabel.TextSize = 11
     StatusLabel.TextXAlignment = Enum.TextXAlignment.Left
@@ -356,7 +370,7 @@ do
     UI.StatusLabel = StatusLabel
 
     local ZoneLabel = Instance.new("TextLabel")
-    ZoneLabel.Size = UDim2.new(1, -16, 0, 20)
+    ZoneLabel.Size = UDim2.new(1, -16, 0, 19)
     ZoneLabel.Position = UDim2.new(0, 8, 0, 26)
     ZoneLabel.BackgroundTransparency = 1
     ZoneLabel.Text = "Bölge: Taranıyor... | Tekne: Taranıyor..."
@@ -369,16 +383,29 @@ do
     UI.ZoneLabel = ZoneLabel
 
     local CounterLabel = Instance.new("TextLabel")
-    CounterLabel.Size = UDim2.new(1, -16, 0, 22)
-    CounterLabel.Position = UDim2.new(0, 8, 0, 48)
+    CounterLabel.Size = UDim2.new(1, -16, 0, 20)
+    CounterLabel.Position = UDim2.new(0, 8, 0, 47)
     CounterLabel.BackgroundTransparency = 1
-    CounterLabel.Text = string.format("Doğrulanmış Kanıt: 0 / %d", CONFIG.TargetEvidenceCount)
+    CounterLabel.Text = string.format("Doğrulanmış Kanıt: %d / %d", State.CurrentCollected or 0, CONFIG.TargetEvidenceCount or 5)
     CounterLabel.TextColor3 = Color3.fromRGB(255, 205, 85)
     CounterLabel.Font = Enum.Font.GothamBold
     CounterLabel.TextSize = 12
     CounterLabel.TextXAlignment = Enum.TextXAlignment.Left
     CounterLabel.Parent = StatusBox
     UI.CounterLabel = CounterLabel
+
+    local TelemetryLabel = Instance.new("TextLabel")
+    TelemetryLabel.Size = UDim2.new(1, -16, 0, 18)
+    TelemetryLabel.Position = UDim2.new(0, 8, 0, 69)
+    TelemetryLabel.BackgroundTransparency = 1
+    TelemetryLabel.Text = "AI: Profil Auto | 0 İmza | 0 Oda"
+    TelemetryLabel.TextColor3 = Color3.fromRGB(140, 152, 175)
+    TelemetryLabel.Font = Enum.Font.Gotham
+    TelemetryLabel.TextSize = 10
+    TelemetryLabel.TextXAlignment = Enum.TextXAlignment.Left
+    TelemetryLabel.TextTruncate = Enum.TextTruncate.AtEnd
+    TelemetryLabel.Parent = StatusBox
+    UI.TelemetryLabel = TelemetryLabel
 
     local function makeBtn(props)
         local btn = Instance.new("TextButton")
@@ -395,96 +422,126 @@ do
         return btn
     end
 
+    -- 1. Ana Devriye Başlat / Durdur
     UI.ToggleBtn = makeBtn({
         Size = UDim2.new(1, -24, 0, 36),
-        Position = UDim2.new(0, 12, 0, 126),
-        Color = Color3.fromRGB(46, 170, 95),
-        Text = "BÖLGE DEVRİYESİ VE TOPLAMAYI BAŞLAT",
+        Position = UDim2.new(0, 12, 0, 144),
+        Color = Color3.fromRGB(44, 168, 96),
+        Text = "DEVRİYE VE TOPLAMAYI BAŞLAT",
         TextSize = 12,
         Radius = 8,
     })
 
+    -- 2. Hareket Modu & Noclip
     UI.ModeBtn = makeBtn({
-        Size = UDim2.new(0.62, -16, 0, 32),
-        Position = UDim2.new(0, 12, 0, 168),
-        Color = Color3.fromRGB(45, 50, 64),
-        Text = "Hareket: Tween (Akıcı)",
-        TextColor = Color3.fromRGB(230, 235, 245),
+        Size = UDim2.new(0.62, -15, 0, 31),
+        Position = UDim2.new(0, 12, 0, 186),
+        Color = Color3.fromRGB(44, 49, 63),
+        Text = (CONFIG.MovementMode == "Teleport") and "Hareket: Teleport" or "Hareket: Tween (Akıcı)",
+        TextColor3 = Color3.fromRGB(230, 235, 245),
         Font = Enum.Font.GothamMedium,
         Radius = 8,
     })
 
     UI.NoclipBtn = makeBtn({
-        Size = UDim2.new(0.38, -14, 0, 32),
-        Position = UDim2.new(0.62, 2, 0, 168),
-        Color = Color3.fromRGB(46, 145, 95),
-        Text = "Noclip: AÇIK",
+        Size = UDim2.new(0.38, -15, 0, 31),
+        Position = UDim2.new(0.62, 3, 0, 186),
+        Color = CONFIG.NoclipOnMove and Color3.fromRGB(46, 145, 95) or Color3.fromRGB(120, 55, 65),
+        Text = CONFIG.NoclipOnMove and "Noclip: AÇIK" or "Noclip: KAPALI",
         Radius = 8,
     })
 
+    -- 3. Bölge Ekle & Yakındaki Kanıtı Öğren
     UI.AddZoneBtn = makeBtn({
-        Size = UDim2.new(0.5, -15, 0, 32),
-        Position = UDim2.new(0, 12, 0, 206),
+        Size = UDim2.new(0.5, -15, 0, 31),
+        Position = UDim2.new(0, 12, 0, 223),
         Color = Color3.fromRGB(55, 110, 175),
         Text = "+ Burayı Bölge Ekle",
     })
 
     UI.LearnBtn = makeBtn({
-        Size = UDim2.new(0.5, -15, 0, 32),
-        Position = UDim2.new(0.5, 3, 0, 206),
+        Size = UDim2.new(0.5, -15, 0, 31),
+        Position = UDim2.new(0.5, 3, 0, 223),
         Color = Color3.fromRGB(165, 95, 45),
         Text = "Yakındaki Kanıtı Öğren",
     })
 
+    -- 4. Doğrulanmış Sayaç Kontrolü (-1 / +1 / Eşitle) + Tekneye Teslim Et
     UI.MinusBtn = makeBtn({
-        Size = UDim2.new(0, 38, 0, 32),
-        Position = UDim2.new(0, 12, 0, 244),
+        Size = UDim2.new(0, 34, 0, 31),
+        Position = UDim2.new(0, 12, 0, 260),
         Color = Color3.fromRGB(52, 57, 72),
         Text = "-1",
-        TextSize = 12,
+        TextSize = 11,
     })
 
     UI.PlusBtn = makeBtn({
-        Size = UDim2.new(0, 38, 0, 32),
-        Position = UDim2.new(0, 56, 0, 244),
+        Size = UDim2.new(0, 34, 0, 31),
+        Position = UDim2.new(0, 50, 0, 260),
         Color = Color3.fromRGB(52, 57, 72),
         Text = "+1",
-        TextSize = 12,
+        TextSize = 11,
+    })
+
+    UI.SyncCountBtn = makeBtn({
+        Size = UDim2.new(0, 46, 0, 31),
+        Position = UDim2.new(0, 88, 0, 260),
+        Color = Color3.fromRGB(70, 78, 98),
+        Text = "Say",
+        TextSize = 10,
     })
 
     UI.GoBoatBtn = makeBtn({
-        Size = UDim2.new(1, -112, 0, 32),
-        Position = UDim2.new(0, 100, 0, 244),
+        Size = UDim2.new(1, -152, 0, 31),
+        Position = UDim2.new(0, 140, 0, 260),
         Color = Color3.fromRGB(60, 115, 200),
-        Text = "Tekneye Şimdi Teslim Et",
+        Text = "Tekneye Teslim Et",
     })
 
+    -- 5. Tekne Doğrulama & Tekneye Git
+    UI.VerifyBoatBtn = makeBtn({
+        Size = UDim2.new(0.5, -15, 0, 30),
+        Position = UDim2.new(0, 12, 0, 297),
+        Color = Color3.fromRGB(40, 130, 165),
+        Text = "Tekneyi Doğrula",
+    })
+
+    UI.GoToBoatOnlyBtn = makeBtn({
+        Size = UDim2.new(0.5, -15, 0, 30),
+        Position = UDim2.new(0.5, 3, 0, 297),
+        Color = Color3.fromRGB(48, 102, 175),
+        Text = "Tekneye Git",
+    })
+
+    -- 6. Tekne Konumu Kaydet
     UI.SaveBoatBtn = makeBtn({
         Size = UDim2.new(1, -24, 0, 30),
-        Position = UDim2.new(0, 12, 0, 282),
-        Color = Color3.fromRGB(32, 138, 150),
+        Position = UDim2.new(0, 12, 0, 333),
+        Color = Color3.fromRGB(32, 138, 145),
         Text = "Tekne / Deposit Konumu Kaydet",
     })
 
+    -- 7. Oda / Bölge Listesini Yeniden Tara
     UI.RebuildZonesBtn = makeBtn({
         Size = UDim2.new(1, -24, 0, 30),
-        Position = UDim2.new(0, 12, 0, 318),
+        Position = UDim2.new(0, 12, 0, 369),
         Color = Color3.fromRGB(65, 55, 85),
         Text = "Oda / Bölge Listesini Yeniden Tara",
         TextColor3 = Color3.fromRGB(235, 235, 245),
         Font = Enum.Font.GothamMedium,
     })
 
+    -- 8. Cooldown Tazele (AI) & Asansör Kaydet
     UI.CooldownBtn = makeBtn({
         Size = UDim2.new(0.64, -15, 0, 30),
-        Position = UDim2.new(0, 12, 0, 354),
-        Color = Color3.fromRGB(130, 75, 195),
-        Text = "Cooldown Tazele",
+        Position = UDim2.new(0, 12, 0, 405),
+        Color = Color3.fromRGB(130, 78, 205),
+        Text = "Cooldown Tazele (AI)",
     })
 
     UI.SaveElevatorBtn = makeBtn({
         Size = UDim2.new(0.36, -15, 0, 30),
-        Position = UDim2.new(0.64, 3, 0, 354),
+        Position = UDim2.new(0.64, 3, 0, 405),
         Color = Color3.fromRGB(78, 62, 118),
         Text = "Asansör Kaydet",
         TextColor3 = Color3.fromRGB(235, 235, 245),
@@ -493,43 +550,99 @@ do
 
     local FooterLabel = Instance.new("TextLabel")
     FooterLabel.Size = UDim2.new(1, -24, 0, 20)
-    FooterLabel.Position = UDim2.new(0, 12, 0, 390)
+    FooterLabel.Position = UDim2.new(0, 12, 0, 444)
     FooterLabel.BackgroundTransparency = 1
-    FooterLabel.Text = "SGX İkonuyla veya [RightCtrl] ile Gizle/Aç"
+    FooterLabel.Text = "SGX İkonu veya [RightCtrl] ile Gizle/Aç"
     FooterLabel.TextColor3 = Color3.fromRGB(120, 130, 145)
     FooterLabel.Font = Enum.Font.Gotham
     FooterLabel.TextSize = 11
     FooterLabel.Parent = MainFrame
 end
 
-local function updateUIStatus(text)
-    if UI.StatusLabel and UI.StatusLabel.Parent then
+-- ==========================================
+-- 12. GLOBAL UI GÜNCELLEME FONKSİYONLARI
+-- (Çekirdek motor tarafından doğrudan çağrılır)
+-- ==========================================
+local function countDictKeys(tbl)
+    if type(tbl) ~= "table" then return 0 end
+    local n = 0
+    for _ in pairs(tbl) do n += 1 end
+    return n
+end
+
+function updateUIStatus(text)
+    if UI and UI.StatusLabel and UI.StatusLabel.Parent then
         UI.StatusLabel.Text = "Durum: " .. tostring(text)
     end
 end
 
-local function updateUIZone(text)
+function updateUIZone(text)
     if text ~= nil then
-        UIState.ZoneText = tostring(text)
+        local clean = tostring(text)
+        -- Çekirdekten "| Tekne: ..." eki geldiyse çift yazımı önle
+        local stripped = string.match(clean, "^(.-)%s*|%s*Tekne:")
+        UIState.ZoneText = stripped or clean
     end
-    if UI.ZoneLabel and UI.ZoneLabel.Parent then
+    if UI and UI.ZoneLabel and UI.ZoneLabel.Parent then
         UI.ZoneLabel.Text = "Bölge: " .. UIState.ZoneText .. " | Tekne: " .. UIState.BoatText
     end
 end
 
-local function updateUIBoat(text)
+function updateUIBoat(text)
     if text ~= nil then
         UIState.BoatText = tostring(text)
     end
-    if UI.ZoneLabel and UI.ZoneLabel.Parent then
+    if UI and UI.ZoneLabel and UI.ZoneLabel.Parent then
         UI.ZoneLabel.Text = "Bölge: " .. UIState.ZoneText .. " | Tekne: " .. UIState.BoatText
     end
 end
 
-local function updateUICounter(count)
-    State.CurrentCollected = count
-    if UI.CounterLabel and UI.CounterLabel.Parent then
-        UI.CounterLabel.Text = string.format("Doğrulanmış Kanıt: %d / %d", State.CurrentCollected, CONFIG.TargetEvidenceCount)
+function updateUICounter(count, sourceTag)
+    local val = math.max(0, math.floor(tonumber(count) or 0))
+    State.CurrentCollected = val
+    if sourceTag then
+        UIState.CounterSource = tostring(sourceTag)
+    end
+    if UI and UI.CounterLabel and UI.CounterLabel.Parent then
+        local target = tonumber(CONFIG.TargetEvidenceCount) or 5
+        UI.CounterLabel.Text = string.format(
+            "Doğrulanmış Kanıt: %d / %d (%s)",
+            val, target, UIState.CounterSource
+        )
+    end
+end
+
+function updateAITelemetry()
+    if not (UI and UI.TelemetryLabel and UI.TelemetryLabel.Parent) then return end
+    local profileName = "Auto"
+    if State.AI and State.AI.Engine and State.AI.Engine.GetActiveProfile then
+        local _, activeName = State.AI.Engine.GetActiveProfile()
+        if activeName then profileName = activeName end
+    end
+    local sigCount = countDictKeys(State.LearnedEvidenceNames)
+        + countDictKeys(State.LearnedMeshIds)
+        + countDictKeys(State.LearnedPromptTexts)
+    local zoneCount = #(State.PatrolZones or {})
+    local cdStages = countDictKeys(State.CooldownMemory and State.CooldownMemory.LearnedStages)
+    UI.TelemetryLabel.Text = string.format(
+        "AI: %s | %d İmza | %d Oda | Asansör: %d",
+        profileName, sigCount, zoneCount, cdStages
+    )
+end
+
+function updateFloatingIndicator()
+    if not (UI and UI.FloatingBtn and UI.FloatingBtn.Parent) then return end
+    local accent
+    if State.CooldownRefreshing then
+        accent = Color3.fromRGB(155, 95, 235)
+    elseif genv.AutoDetective or State.LoopRunning then
+        accent = Color3.fromRGB(48, 195, 110)
+    else
+        accent = Color3.fromRGB(235, 64, 90)
+    end
+    UI.FloatingBtn.TextColor3 = accent
+    if UI.FloatStroke and UI.FloatStroke.Parent then
+        UI.FloatStroke.Color = accent
     end
 end
 
@@ -5762,62 +5875,72 @@ task.spawn(function()
 end)
 
 -- ==========================================
--- BUTON BAĞLANTILARI (V5 - TAM GÜNCEL)
+-- 13. BUTON BAĞLANTILARI VE TEMİZLİK (V6)
 -- ==========================================
+genv.DetectiveCleanup = function()
+    State.BoatWatcherActive = false
+
+    if State.PatrolEngine and State.PatrolEngine.Stop then
+        pcall(State.PatrolEngine.Stop, nil)
+    else
+        genv.AutoDetective = false
+        State.LoopRunning = false
+    end
+
+    if State.CooldownEngine and State.CooldownEngine.Stop then
+        pcall(State.CooldownEngine.Stop, nil)
+    end
+
+    if State.AI and State.AI.Engine and State.AI.Engine.Cleanup then
+        pcall(State.AI.Engine.Cleanup)
+    end
+
+    State.IsMovingOrInteracting = false
+    if State.ActiveTween then
+        pcall(function() State.ActiveTween:Cancel() end)
+        State.ActiveTween = nil
+    end
+    pcall(restoreCharacterCollision)
+
+    for i = #State.Connections, 1, -1 do
+        pcall(function() State.Connections[i]:Disconnect() end)
+        State.Connections[i] = nil
+    end
+
+    if ScreenGui and ScreenGui.Parent then
+        pcall(function() ScreenGui:Destroy() end)
+    end
+    if genv.SGX_ActiveScreenGui == ScreenGui then
+        genv.SGX_ActiveScreenGui = nil
+    end
+end
+
 table.insert(State.Connections, UI.MinBtn.MouseButton1Click:Connect(function()
     UI.MainFrame.Visible = false
 end))
 
 table.insert(State.Connections, UI.CloseBtn.MouseButton1Click:Connect(function()
-    genv.AutoDetective = false
-    State.BoatWatcherActive = false
-    if State.CooldownEngine and State.CooldownEngine.Stop then
-        State.CooldownEngine.Stop(nil)
-    end
-    State.IsMovingOrInteracting = false
-    pcall(restoreCharacterCollision)
-    if State.ActiveTween then pcall(function() State.ActiveTween:Cancel() end) end
-    ScreenGui:Destroy()
+    genv.DetectiveCleanup()
 end))
 
 table.insert(State.Connections, UserInputService.InputBegan:Connect(function(input, gameProcessed)
     if not gameProcessed and input.KeyCode == Enum.KeyCode.RightControl then
-        UI.MainFrame.Visible = not UI.MainFrame.Visible
+        if UI.MainFrame and UI.MainFrame.Parent then
+            UI.MainFrame.Visible = not UI.MainFrame.Visible
+        end
     end
 end))
 
-table.insert(State.Connections, UI.GoBoatBtn.MouseButton1Click:Connect(function()
-    task.spawn(function()
-        State.BoatEngine.DepositAtBoat(false)
-    end)
-end))
-
-table.insert(State.Connections, UI.SaveBoatBtn.MouseButton1Click:Connect(function()
-    State.BoatEngine.SealManualPoint()
-end))
-
-table.insert(State.Connections, UI.MinusBtn.MouseButton1Click:Connect(function()
-    updateUICounter(math.max(0, State.CurrentCollected - 1))
-end))
-
-table.insert(State.Connections, UI.PlusBtn.MouseButton1Click:Connect(function()
-    updateUICounter(State.CurrentCollected + 1)
-    if State.CurrentCollected >= CONFIG.TargetEvidenceCount then
-        task.spawn(function()
-            State.BoatEngine.DepositAtBoat(false)
-        end)
+-- Ana Devriye & Toplama Butonu (doğrudan PatrolEngine'e bağlı)
+table.insert(State.Connections, UI.ToggleBtn.MouseButton1Click:Connect(function()
+    if State.PatrolEngine and State.PatrolEngine.Toggle then
+        State.PatrolEngine.Toggle()
+    else
+        updateUIStatus("PatrolEngine hazır değil!")
     end
 end))
 
-table.insert(State.Connections, UI.NoclipBtn.MouseButton1Click:Connect(function()
-    CONFIG.NoclipOnMove = not CONFIG.NoclipOnMove
-    if not CONFIG.NoclipOnMove then
-        pcall(restoreCharacterCollision)
-    end
-    UI.NoclipBtn.Text = CONFIG.NoclipOnMove and "Noclip: AÇIK" or "Noclip: KAPALI"
-    UI.NoclipBtn.BackgroundColor3 = CONFIG.NoclipOnMove and Color3.fromRGB(46, 145, 95) or Color3.fromRGB(120, 55, 65)
-end))
-
+-- Hareket Modu & Noclip
 table.insert(State.Connections, UI.ModeBtn.MouseButton1Click:Connect(function()
     if CONFIG.MovementMode == "Tween" then
         CONFIG.MovementMode = "Teleport"
@@ -5828,65 +5951,168 @@ table.insert(State.Connections, UI.ModeBtn.MouseButton1Click:Connect(function()
     end
 end))
 
+table.insert(State.Connections, UI.NoclipBtn.MouseButton1Click:Connect(function()
+    CONFIG.NoclipOnMove = not CONFIG.NoclipOnMove
+    if not CONFIG.NoclipOnMove then
+        pcall(restoreCharacterCollision)
+    end
+    UI.NoclipBtn.Text = CONFIG.NoclipOnMove and "Noclip: AÇIK" or "Noclip: KAPALI"
+    UI.NoclipBtn.BackgroundColor3 = CONFIG.NoclipOnMove
+        and Color3.fromRGB(46, 145, 95)
+        or Color3.fromRGB(120, 55, 65)
+end))
+
+-- Özel Bölge Ekleme (AI grafiği ve istatistikleriyle senkron)
 table.insert(State.Connections, UI.AddZoneBtn.MouseButton1Click:Connect(function()
     local _, rootPart = State.Shared.GetCharParts()
-    if rootPart then
-        local zoneName = "ÖzelBölge #" .. tostring(#State.CustomZones + 1)
-        local zoneKey = (State.AI and State.AI.Engine and State.AI.Engine.MakeZoneKey)
-            and State.AI.Engine.MakeZoneKey(zoneName, rootPart.Position)
-            or nil
-        table.insert(State.CustomZones, {
-            Key = zoneKey,
-            Name = zoneName,
-            Position = rootPart.Position,
-            IsCustom = true,
-            Density = 1,
-        })
-        table.insert(State.PatrolZones, 1, {
-            Key = zoneKey,
-            Name = zoneName,
-            Position = rootPart.Position,
-            IsCustom = true,
-            Density = 1,
-        })
-        if State.AI then
-            State.AI.ZoneGraphVersion = (State.AI.ZoneGraphVersion or 0) + 1
+    if not rootPart then
+        updateUIStatus("Karakter hazır değil, bölge eklenemedi.")
+        return
+    end
+
+    local zoneName = "ÖzelBölge #" .. tostring(#State.CustomZones + 1)
+    local engine = State.AI and State.AI.Engine
+    local zoneKey = (engine and engine.MakeZoneKey)
+        and engine.MakeZoneKey(zoneName, rootPart.Position)
+        or ("custom_" .. tostring(#State.CustomZones + 1))
+
+    local newZone = {
+        Key = zoneKey,
+        Name = zoneName,
+        Position = rootPart.Position,
+        IsCustom = true,
+        Density = 1,
+    }
+
+    table.insert(State.CustomZones, newZone)
+    table.insert(State.PatrolZones, 1, newZone)
+
+    if engine then
+        if engine.GetOrCreateZoneStat then
+            engine.GetOrCreateZoneStat(zoneKey)
         end
-        updateUIZone(string.format("%s eklendi (Toplam: %d)", zoneName, #State.PatrolZones))
-        updateUIStatus("Bulunduğunuz konum devriye rotasına eklendi!")
+        State.AI.ZoneGraphVersion = (State.AI.ZoneGraphVersion or 0) + 1
+        if engine.RebuildZoneNeighbors then
+            engine.RebuildZoneNeighbors()
+        end
     end
+
+    updateUIZone(string.format("%s eklendi (%d oda)", zoneName, #State.PatrolZones))
+    updateAITelemetry()
+    updateUIStatus("Bulunduğunuz konum devriye rotasına eklendi!")
 end))
 
+-- Yakındaki Kanıtı Öğren
 table.insert(State.Connections, UI.LearnBtn.MouseButton1Click:Connect(function()
-    pcall(learnNearbyEvidences)
-end))
-
-table.insert(State.Connections, UI.RebuildZonesBtn.MouseButton1Click:Connect(function()
-    if not BoatMemory.ManualLocked then
-        BoatMemory.BoatModel = nil
-        BoatMemory.RefPart = nil
-        BoatMemory.DepositPrompt = nil
-        BoatMemory.DepositPart = nil
-        BoatMemory.DepositTouchPart = nil
-        BoatMemory.DepositCFrame = nil
-        BoatMemory.RelativeOffset = nil
-        BoatMemory.Verified = false
-        updateUIBoat("Taranıyor...")
-    end
-    table.clear(State.TempBlacklist)
-    table.clear(State.CollectedCache)
-    State.CurrentZoneIndex = 1
-    pcall(buildPatrolZones)
     task.spawn(function()
-        State.BoatEngine.ScanBoat(true)
+        local ok, err = pcall(learnNearbyEvidences)
+        if not ok then
+            warn("[LearnBtn] Hata:", err)
+            updateUIStatus("Öğrenme hatası: " .. tostring(err))
+        else
+            updateAITelemetry()
+        end
     end)
-    if BoatMemory.ManualLocked then
-        updateUIStatus("Odalar tarandı (Kayıtlı tekne noktası korundu).")
-    else
-        updateUIStatus("Oda listesi ve tekne hafızası yenilendi!")
+end))
+
+-- Doğrulanmış Sayaç Butonları (-1 / +1 / HUD Eşitle)
+table.insert(State.Connections, UI.MinusBtn.MouseButton1Click:Connect(function()
+    local nextVal = math.max(0, (State.CurrentCollected or 0) - 1)
+    State.VerifiedCollected = nextVal
+    updateUICounter(nextVal, "Manuel")
+end))
+
+table.insert(State.Connections, UI.PlusBtn.MouseButton1Click:Connect(function()
+    local nextVal = (State.CurrentCollected or 0) + 1
+    State.VerifiedCollected = nextVal
+    updateUICounter(nextVal, "Manuel")
+    if nextVal >= (CONFIG.TargetEvidenceCount or 5) then
+        task.spawn(function()
+            State.BoatEngine.DepositAtBoat(false)
+        end)
     end
 end))
 
+table.insert(State.Connections, UI.SyncCountBtn.MouseButton1Click:Connect(function()
+    local cur, maxVal, src = State.EvidenceCounter.Sync()
+    local srcLabel = (src == "HUD" and "HUD")
+        or (src == "Stat" and "Stat")
+        or "Doğrulanan"
+    updateUICounter(cur, srcLabel)
+    updateUIStatus(string.format("Sayaç eşitlendi: %d / %d (%s)", cur, maxVal or CONFIG.TargetEvidenceCount, srcLabel))
+end))
+
+-- Tekne Butonları: Teslim Et / Doğrula / Sadece Git / Kaydet
+table.insert(State.Connections, UI.GoBoatBtn.MouseButton1Click:Connect(function()
+    task.spawn(function()
+        State.BoatEngine.DepositAtBoat(false)
+    end)
+end))
+
+table.insert(State.Connections, UI.VerifyBoatBtn.MouseButton1Click:Connect(function()
+    task.spawn(function()
+        updateUIStatus("Tekne doğrulanıyor...")
+        local valid, info = State.BoatEngine.VerifyBoat(true)
+        if valid and info then
+            local interactTag = info.HasInteract and "Teslimat noktası aktif" or "Konum hazır"
+            local distTag = (info.Distance and info.Distance >= 0) and (tostring(info.Distance) .. "m") or "?"
+            updateUIStatus(string.format("Tekne doğrulandı (%s, %s)", distTag, interactTag))
+        else
+            updateUIStatus("Tekne doğrulanamadı! Tekneye binin veya konum kaydedin.")
+        end
+    end)
+end))
+
+table.insert(State.Connections, UI.GoToBoatOnlyBtn.MouseButton1Click:Connect(function()
+    task.spawn(function()
+        local arrived = State.BoatEngine.GoToBoat(nil)
+        if arrived then
+            updateUIStatus("Tekneye ulaşıldı.")
+        else
+            updateUIStatus("Tekneye gidilemedi.")
+        end
+    end)
+end))
+
+table.insert(State.Connections, UI.SaveBoatBtn.MouseButton1Click:Connect(function()
+    State.BoatEngine.SealManualPoint()
+end))
+
+-- Oda / Bölge & Tekne Yeniden Tarama (UI thread'ini kilitlemez)
+table.insert(State.Connections, UI.RebuildZonesBtn.MouseButton1Click:Connect(function()
+    task.spawn(function()
+        updateUIStatus("Odalar ve tekne yeniden taranıyor...")
+        if not BoatMemory.ManualLocked then
+            BoatMemory.BoatModel = nil
+            BoatMemory.RefPart = nil
+            BoatMemory.DepositPrompt = nil
+            BoatMemory.DepositPart = nil
+            BoatMemory.DepositTouchPart = nil
+            BoatMemory.DepositCFrame = nil
+            BoatMemory.RelativeOffset = nil
+            BoatMemory.Verified = false
+            updateUIBoat("Taranıyor...")
+        end
+
+        table.clear(State.TempBlacklist)
+        table.clear(State.CollectedCache)
+        State.CurrentZoneIndex = 1
+
+        pcall(buildPatrolZones)
+        local boatValid = State.BoatEngine.VerifyBoat(true)
+
+        if BoatMemory.ManualLocked then
+            updateUIStatus(string.format("%d oda tarandı (Kayıtlı tekne korundu).", #State.PatrolZones))
+        elseif boatValid then
+            updateUIStatus(string.format("%d oda tarandı ve tekne doğrulandı!", #State.PatrolZones))
+        else
+            updateUIStatus(string.format("%d oda tarandı (Tekne henüz bulunamadı).", #State.PatrolZones))
+        end
+        updateAITelemetry()
+    end)
+end))
+
+-- Cooldown & Asansör Kaydet
 table.insert(State.Connections, UI.CooldownBtn.MouseButton1Click:Connect(function()
     local ok, err = pcall(function()
         State.CooldownEngine.Start()
@@ -5900,140 +6126,20 @@ end))
 table.insert(State.Connections, UI.SaveElevatorBtn.MouseButton1Click:Connect(function()
     pcall(function()
         State.CooldownEngine.SaveCurrentElevatorPoint()
+        updateAITelemetry()
     end)
 end))
 
-table.insert(State.Connections, UI.ToggleBtn.MouseButton1Click:Connect(function()
-    if State.CooldownRefreshing and State.CooldownEngine and State.CooldownEngine.Stop then
-        State.CooldownEngine.Stop(nil)
-    end
-
-    genv.AutoDetective = not genv.AutoDetective
-    if genv.AutoDetective then
-        UI.ToggleBtn.Text = "DURDUR"
-        UI.ToggleBtn.BackgroundColor3 = Color3.fromRGB(205, 55, 75)
-        updateUIStatus("Çalışıyor...")
-        if #State.PatrolZones == 0 then
-            pcall(buildPatrolZones)
-        end
-
-        if not State.LoopRunning then
-            State.LoopRunning = true
-            task.spawn(function()
-                while genv.AutoDetective do
-                    local stepOk, stepErr = pcall(function()
-                        if typeof(syncBackpackGuiCounter) == "function" then
-                            pcall(syncBackpackGuiCounter)
-                        end
-
-                        if State.CurrentCollected >= CONFIG.TargetEvidenceCount then
-                            local deposited = State.BoatEngine.DepositAtBoat(true)
-                            task.wait(deposited and 0.8 or 2.2)
-                        else
-                            local activeList = scanForActiveEvidences(nil, nil)
-                            if #activeList > 0 then
-                                local targetEv = activeList[1]
-                                updateUIStatus("Kanıt alınıyor: " .. targetEv.Object.Name)
-                                moveToCFrame(targetEv.CFrame)
-                                task.wait(0.15)
-
-                                local collected = false
-                                for try = 1, CONFIG.RetryInteractCount do
-                                    if not genv.AutoDetective then break end
-                                    if triggerAndVerifyEvidence(targetEv) then
-                                        collected = true
-                                        break
-                                    end
-                                    task.wait(0.15)
-                                end
-
-                                State.IsMovingOrInteracting = false
-
-                                if collected then
-                                    State.CollectedCache[targetEv.Object] = true
-                                    updateUICounter(State.CurrentCollected + 1)
-                                else
-                                    State.TempBlacklist[targetEv.Object] = os.clock() + 15
-                                end
-                                task.wait(0.2)
-                            else
-                                if #State.PatrolZones == 0 then
-                                    buildPatrolZones()
-                                end
-
-                                if #State.PatrolZones > 0 then
-                                    if State.CurrentZoneIndex > #State.PatrolZones then
-                                        State.CurrentZoneIndex = 1
-                                    end
-                                    local zone = State.PatrolZones[State.CurrentZoneIndex]
-                                    updateUIZone(string.format("[%d/%d] %s", State.CurrentZoneIndex, #State.PatrolZones, zone.Name))
-                                    State.CurrentZoneIndex = State.CurrentZoneIndex + 1
-
-                                    updateUIStatus("Oda taranıyor: " .. zone.Name)
-                                    moveToCFrame(CFrame.new(zone.Position))
-                                    State.IsMovingOrInteracting = false
-                                    task.wait(0.45)
-
-                                    local roomEvidences = scanForActiveEvidences(zone.Position, CONFIG.ZoneScanRadius)
-                                    if #roomEvidences > 0 then
-                                        updateUIStatus("Odada kanıt bulundu: " .. roomEvidences[1].Object.Name)
-                                    end
-                                else
-                                    State.IsMovingOrInteracting = false
-                                    updateUIStatus("Kanıt ve oda bekleniyor...")
-                                    task.wait(0.6)
-                                end
-                            end
-                        end
-                    end)
-
-                    if not stepOk then
-                        warn("[AutoDetective Loop] Hata:", stepErr)
-                        State.IsMovingOrInteracting = false
-                        updateUIStatus("Döngü hatası atlandı: " .. tostring(stepErr))
-                        task.wait(0.8)
-                    end
-
-                    task.wait(0.15)
-                end
-
-                State.LoopRunning = false
-                State.IsMovingOrInteracting = false
-                pcall(restoreCharacterCollision)
-                if State.ActiveTween then pcall(function() State.ActiveTween:Cancel() end) end
-                if UI.ToggleBtn and UI.ToggleBtn.Parent then
-                    UI.ToggleBtn.Text = "BÖLGE DEVRİYESİ VE TOPLAMAYI BAŞLAT"
-                    UI.ToggleBtn.BackgroundColor3 = Color3.fromRGB(46, 170, 95)
-                end
-                updateUIStatus("Durduruldu.")
-            end)
-        end
+-- Açılış Senkronizasyonu (GUI kurulduğu anda güncel durumu yansıt)
+task.spawn(function()
+    local cur, _, src = State.EvidenceCounter.Sync()
+    updateUICounter(cur, (src == "HUD" and "HUD") or (src == "Stat" and "Stat") or "Doğrulanan")
+    State.BoatEngine.VerifyBoat(false)
+    if #State.PatrolZones == 0 then
+        buildPatrolZones()
     else
-        State.IsMovingOrInteracting = false
-        pcall(restoreCharacterCollision)
-        if State.ActiveTween then pcall(function() State.ActiveTween:Cancel() end) end
-        UI.ToggleBtn.Text = "BÖLGE DEVRİYESİ VE TOPLAMAYI BAŞLAT"
-        UI.ToggleBtn.BackgroundColor3 = Color3.fromRGB(46, 170, 95)
-        updateUIStatus("Durduruldu.")
+        updateUIZone(string.format("%d Oda (AI Aktif)", #State.PatrolZones))
     end
-end))
-
-genv.DetectiveCleanup = function()
-    genv.AutoDetective = false
-    State.BoatWatcherActive = false
-    if State.CooldownEngine and State.CooldownEngine.Stop then
-        State.CooldownEngine.Stop(nil)
-    end
-    State.IsMovingOrInteracting = false
-    pcall(restoreCharacterCollision)
-    if State.ActiveTween then pcall(function() State.ActiveTween:Cancel() end) end
-    for _, conn in ipairs(State.Connections) do
-        pcall(function() conn:Disconnect() end)
-    end
-    table.clear(State.Connections)
-    if ScreenGui and ScreenGui.Parent then
-        ScreenGui:Destroy()
-    end
-end
-
-task.spawn(buildPatrolZones)
+    updateAITelemetry()
+    updateFloatingIndicator()
+end)
