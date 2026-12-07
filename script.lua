@@ -1,7 +1,4 @@
--- ==========================================
--- ROBLOX SQUID GAME X - DEDEKTİF V3.6.2 (FIX)
--- Font Fix + Tam Kelime Filtresi + Hitbox & Tekne Düzeltmesi
--- ==========================================
+
 -- ==========================================
 -- 0. BAŞLATMA, SERVİSLER VE GÜVENLİ TEMİZLİK (V6)
 -- ==========================================
