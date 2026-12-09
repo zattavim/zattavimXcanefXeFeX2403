@@ -1961,18 +1961,13 @@ local function syncBackpackGuiCounter()
 end
 
 -- ==========================================
--- 4. TEKNE DOĞRULAMA, SPAWN POINT HEDEFLEME VE TESLİMAT MOTORU (V9)
+-- 4. TEKNE DOĞRULAMA, SPAWN POINT HEDEFLEME VE TESLİMAT MOTORU (V8)
 -- ==========================================
 do
     local BOAT_KEYWORDS = {
         "boat", "escapeboat", "detectiveboat", "policeboat", "patrolboat",
         "rescueboat", "coastguard", "ship", "yacht", "raft", "ferry",
         "vessel", "jetski", "dinghy", "tekne", "gemi",
-    }
-    local NON_BOAT_CONTAINER_KEYWORDS = {
-        "map", "gamemap", "lobby", "facility", "island", "building",
-        "room", "arena", "guard", "kitchen", "toilet", "coffin",
-        "armor", "cctv", "jail", "prison", "tower", "bridge",
     }
     local EXACT_DEPOSIT_KEYWORDS = {
         "deposit evidence", "deposite evidence",
@@ -2001,17 +1996,6 @@ do
         local low = string.lower(tostring(str))
         for _, kw in ipairs(list) do
             if type(kw) == "string" and #kw > 0 and string.find(low, kw, 1, true) then
-                return true
-            end
-        end
-        return false
-    end
-
-    local function isExactWordMatch(str, list)
-        if not str or str == "" or type(list) ~= "table" then return false end
-        local low = string.lower(tostring(str)):match("^%s*(.-)%s*$")
-        for _, kw in ipairs(list) do
-            if low == kw then
                 return true
             end
         end
@@ -2072,40 +2056,6 @@ do
         return false
     end
 
-    -- Yalnızca gerçek tekne modellerini doğrular; harita/bina/prop konteynerlerini asla kabul etmez
-    local function isStrictBoatModel(model)
-        if not model or not model:IsA("Model") or not model:IsDescendantOf(Workspace) then
-            return false
-        end
-        if Players:GetPlayerFromCharacter(model) then
-            return false
-        end
-
-        local lowName = string.lower(model.Name or "")
-        if isExactWordMatch(lowName, NON_BOAT_CONTAINER_KEYWORDS) then
-            return false
-        end
-
-        local okBB, _, bbSize = pcall(function() return model:GetBoundingBox() end)
-        if okBB and bbSize then
-            local maxDim = math.max(bbSize.X, bbSize.Y, bbSize.Z)
-            if maxDim > 140 or maxDim < 2 then
-                return false
-            end
-        end
-
-        if lowName == "boat" then
-            return true
-        end
-        if hasKeyword(lowName, BOAT_KEYWORDS) or matchesKeyword(lowName, CONFIG.BoatNames) then
-            return true
-        end
-        if model:FindFirstChildWhichIsA("VehicleSeat", true) ~= nil then
-            return true
-        end
-        return false
-    end
-
     local function findBoatModelFromPart(part)
         if not part or not part.Parent then return nil end
         local cur = part
@@ -2113,11 +2063,18 @@ do
         local depth = 0
         while cur and cur ~= Workspace and depth < 8 do
             depth += 1
-            if cur:IsA("Model") and isStrictBoatModel(cur) then
-                if string.lower(cur.Name) == "boat" then
+            if cur:IsA("Model") and not Players:GetPlayerFromCharacter(cur) then
+                local lowName = string.lower(cur.Name)
+                if lowName == "boat" then
                     return cur
                 end
-                bestModel = cur
+                if hasKeyword(lowName, BOAT_KEYWORDS)
+                    or matchesKeyword(lowName, CONFIG.BoatNames)
+                    or cur:FindFirstChildWhichIsA("VehicleSeat", true) then
+                    bestModel = cur
+                elseif not bestModel then
+                    bestModel = cur
+                end
             end
             cur = cur.Parent
         end
@@ -2126,36 +2083,24 @@ do
 
     local function isInstanceOnKnownBoat(inst)
         if not inst or not inst.Parent then return false end
-        if BoatMemory.BoatModel and isStrictBoatModel(BoatMemory.BoatModel) and inst:IsDescendantOf(BoatMemory.BoatModel) then
+        if BoatMemory.BoatModel and BoatMemory.BoatModel.Parent and inst:IsDescendantOf(BoatMemory.BoatModel) then
             return true
         end
-        return findBoatModelFromPart(inst) ~= nil
-    end
-
-    local function isNearVerifiedBoat(worldPos, maxDist)
-        if not worldPos then return false end
-        local limit = maxDist or 42
-        if BoatMemory.BoatModel and isStrictBoatModel(BoatMemory.BoatModel) then
-            local bcf = getTargetCFrame(BoatMemory.BoatModel)
-            if bcf and (bcf.Position - worldPos).Magnitude <= limit then
-                return true
-            end
-        end
-        if BoatMemory.RefPart and BoatMemory.RefPart:IsDescendantOf(Workspace) then
-            if (BoatMemory.RefPart.Position - worldPos).Magnitude <= limit then
-                return true
-            end
-        end
-        if BoatMemory.SpawnPart and BoatMemory.SpawnPart:IsDescendantOf(Workspace) then
-            if (BoatMemory.SpawnPart.Position - worldPos).Magnitude <= limit then
+        local m = findBoatModelFromPart(inst)
+        if m then
+            local lowName = string.lower(m.Name)
+            if lowName == "boat"
+                or hasKeyword(lowName, BOAT_KEYWORDS)
+                or matchesKeyword(lowName, CONFIG.BoatNames)
+                or m:FindFirstChildWhichIsA("VehicleSeat", true) then
                 return true
             end
         end
         return false
     end
 
-    -- Yalnızca gerçek "Deposit Evidence" / tekne teslimat etkileşimlerini onaylar
-    local function isStrictDepositEvidencePrompt(inst, requireEnabled, requireBoatContext)
+    -- Yalnızca gerçek "Deposit Evidence" / teslimat etkileşimlerini onaylar (Drive/Passenger ASLA geçmez)
+    local function isStrictDepositEvidencePrompt(inst, requireEnabled)
         if not inst or not inst.Parent then return false, 0 end
         if not (inst:IsA("ProximityPrompt") or inst:IsA("ClickDetector")) then return false, 0 end
         if requireEnabled then
@@ -2167,41 +2112,31 @@ do
         local txt = promptText(inst)
         local pName = inst.Parent and string.lower(inst.Parent.Name) or ""
         local combined = txt .. " " .. pName
-        local onBoat = isInstanceOnKnownBoat(inst)
-        local cf = getTargetCFrame(inst)
-        local nearBoat = onBoat or (cf and isNearVerifiedBoat(cf.Position, 45) or false)
 
         if hasKeyword(combined, EXACT_DEPOSIT_KEYWORDS) then
-            if requireBoatContext and not nearBoat then
-                return false, 0
-            end
-            return true, onBoat and 260 or 200
+            return true, 200
         end
-
-        if hasKeyword(combined, STRICT_DEPOSIT_KEYWORDS)
-            or (type(CONFIG.DepositKeywords) == "table" and matchesKeyword(combined, CONFIG.DepositKeywords)) then
-            -- Genel kelimelerde (deposit, place, put vb.) tekne üzerinde/yakınında olma şartı zorunludur
-            if not nearBoat then
-                return false, 0
-            end
-            return true, onBoat and 180 or 140
+        if hasKeyword(combined, STRICT_DEPOSIT_KEYWORDS) then
+            return true, 120
         end
-
+        if type(CONFIG.DepositKeywords) == "table" and matchesKeyword(combined, CONFIG.DepositKeywords) then
+            return true, 110
+        end
         return false, 0
     end
 
     function State.BoatEngine.IsDepositPrompt(prompt, _strict)
         if not prompt or not prompt.Parent then return false end
         if not (prompt:IsA("ProximityPrompt") or prompt:IsA("ClickDetector")) then return false end
-        if isBlockedBoatPrompt(prompt) then
-            return false
+        if isBlockedBoatPrompt(prompt) and isInstanceOnKnownBoat(prompt) then
+            return true
         end
-        local okDeposit = isStrictDepositEvidencePrompt(prompt, false, false)
+        local okDeposit = isStrictDepositEvidencePrompt(prompt, false)
         return okDeposit == true
     end
 
     local function pickBoatReferencePart(model, fallbackPart)
-        if model and isStrictBoatModel(model) then
+        if model and model.Parent then
             local vs = model:FindFirstChildWhichIsA("VehicleSeat", true)
             if vs then return vs end
             if model.PrimaryPart and model.PrimaryPart:IsA("BasePart") then
@@ -2212,49 +2147,14 @@ do
             end
             return model:FindFirstChildWhichIsA("BasePart", true)
         end
-        if fallbackPart and fallbackPart:IsA("BasePart") and isInstanceOnKnownBoat(fallbackPart) then
-            return fallbackPart
-        end
-        return nil
-    end
-
-    local function purgeInvalidBoatMemory()
-        if BoatMemory.BoatModel and not isStrictBoatModel(BoatMemory.BoatModel) then
-            BoatMemory.BoatModel = nil
-            BoatMemory.RefPart = nil
-            BoatMemory.DepositPart = nil
-            BoatMemory.SpawnPart = nil
-            BoatMemory.DepositPrompt = nil
-            BoatMemory.DepositTouchPart = nil
-            if not BoatMemory.ManualLocked then
-                BoatMemory.DepositCFrame = nil
-                BoatMemory.Verified = false
-            end
-        end
-        if BoatMemory.RefPart and not BoatMemory.RefPart:IsDescendantOf(Workspace) then
-            BoatMemory.RefPart = nil
-        end
-        if BoatMemory.DepositPart and not BoatMemory.DepositPart:IsDescendantOf(Workspace) then
-            BoatMemory.DepositPart = nil
-        end
-        if BoatMemory.DepositPrompt then
-            local validPrompt = BoatMemory.DepositPrompt:IsDescendantOf(Workspace)
-                and not isBlockedBoatPrompt(BoatMemory.DepositPrompt)
-                and (isInstanceOnKnownBoat(BoatMemory.DepositPrompt) or isStrictDepositEvidencePrompt(BoatMemory.DepositPrompt, false, true))
-            if not validPrompt then
-                BoatMemory.DepositPrompt = nil
-            end
-        end
-        if BoatMemory.SpawnPart and not BoatMemory.SpawnPart:IsDescendantOf(Workspace) then
-            BoatMemory.SpawnPart = nil
-        end
+        return (fallbackPart and fallbackPart:IsA("BasePart")) and fallbackPart or nil
     end
 
     -- Bir SpawnLocation / BasePart'ın tam üst duruş noktasını yatay sapmasız hesaplar
     local function getStandingCFrameOnPad(padPart, boatModel)
         if not padPart or not padPart:IsDescendantOf(Workspace) then return nil end
         local topWorldPos = (padPart.CFrame * CFrame.new(0, (padPart.Size.Y * 0.5) + 3.0, 0)).Position
-        if boatModel and isStrictBoatModel(boatModel) then
+        if boatModel and boatModel:IsDescendantOf(Workspace) then
             local refCF = getTargetCFrame(boatModel)
             if refCF then
                 return getSafeLookCFrame(topWorldPos, refCF.Position)
@@ -2263,28 +2163,14 @@ do
         return CFrame.new(topWorldPos)
     end
 
-    -- Yalnızca tekneye ait veya teknenin hemen yanındaki Spawn Point'i tespit eder (Lobi spawn'ını reddeder)
+    -- Teknedeki veya oyuncunun haritadan düşünce doğduğu tam Spawn Point'i tespit eder
     local function findBoatSpawnPart(boatModel)
-        local validBoat = (boatModel and isStrictBoatModel(boatModel)) and boatModel
-            or (BoatMemory.BoatModel and isStrictBoatModel(BoatMemory.BoatModel) and BoatMemory.BoatModel or nil)
-        local boatCF = validBoat and getTargetCFrame(validBoat) or nil
+        local boatCF = boatModel and boatModel:IsDescendantOf(Workspace) and getTargetCFrame(boatModel) or nil
         local boatPos = boatCF and boatCF.Position or nil
 
-        -- 1) Mevcut SpawnPart hâlâ tekneye bağlı/yakınsa direkt kullan
+        -- 1) Mevcut SpawnPart hâlâ yaşıyorsa direkt kullan
         if BoatMemory.SpawnPart and BoatMemory.SpawnPart:IsDescendantOf(Workspace) then
-            local stillValid = false
-            if validBoat and BoatMemory.SpawnPart:IsDescendantOf(validBoat) then
-                stillValid = true
-            elseif boatPos and (BoatMemory.SpawnPart.Position - boatPos).Magnitude <= 50 then
-                stillValid = true
-            elseif not boatPos then
-                stillValid = true
-            end
-            if stillValid then
-                return BoatMemory.SpawnPart
-            else
-                BoatMemory.SpawnPart = nil
-            end
+            return BoatMemory.SpawnPart
         end
 
         local bestPart = nil
@@ -2295,40 +2181,29 @@ do
             if not part or not part:IsA("BasePart") or not part:IsDescendantOf(Workspace) then return end
             if isInsideSeat(part) then return end
 
-            local onBoat = validBoat and part:IsDescendantOf(validBoat) or false
-            local dist = boatPos and (part.Position - boatPos).Magnitude or math.huge
-            local lowName = string.lower(part.Name)
-            local isBoatNamed = hasKeyword(lowName, BOAT_KEYWORDS) or string.find(lowName, "detective", 1, true) ~= nil
-
-            -- Tekne konumu biliniyorsa, tekneye 50 studdan uzak hiçbir spawn (ör. Lobi) kabul edilmez
-            if boatPos then
-                if not onBoat and dist > 50 then
-                    return
-                end
-            else
-                if not isBoatNamed then
-                    return
-                end
-            end
-
             local score = baseScore
-            if onBoat then
-                score += 140
-            elseif dist <= 30 then
-                score += 90
-            elseif dist <= 50 then
-                score += 45
+            local dist = boatPos and (part.Position - boatPos).Magnitude or 0
+
+            if boatModel and part:IsDescendantOf(boatModel) then
+                score += 100
+            elseif boatPos then
+                if dist <= 35 then
+                    score += 75
+                elseif dist <= 70 then
+                    score += 35
+                end
             end
 
             if part:IsA("SpawnLocation") then
                 score += 60
                 if LocalPlayer and not part.Neutral and LocalPlayer.TeamColor == part.TeamColor then
-                    score += 40
+                    score += 50
                 end
             end
 
-            if isBoatNamed then
-                score += 50
+            local lowName = string.lower(part.Name)
+            if string.find(lowName, "boat", 1, true) or string.find(lowName, "detective", 1, true) then
+                score += 45
             end
             if hasKeyword(lowName, SPAWN_PART_KEYWORDS) then
                 score += 25
@@ -2341,49 +2216,54 @@ do
             end
         end
 
-        -- A) Tekne modelinin içindeki SpawnLocation veya spawn/deposit parçaları (en yüksek öncelik)
-        if validBoat then
-            for _, desc in ipairs(validBoat:GetDescendants()) do
+        -- A) Oyuncuya doğrudan atanmış RespawnLocation (en kesin kaynak)
+        local respawnLoc = LocalPlayer and LocalPlayer.RespawnLocation
+        if respawnLoc and respawnLoc:IsA("BasePart") and respawnLoc:IsDescendantOf(Workspace) then
+            evaluateSpawnCandidate(respawnLoc, 220)
+        end
+
+        -- B) Boat modelinin içindeki SpawnLocation veya spawn/deposit parçaları
+        if boatModel and boatModel:IsDescendantOf(Workspace) then
+            for _, desc in ipairs(boatModel:GetDescendants()) do
                 if desc:IsA("SpawnLocation") then
-                    evaluateSpawnCandidate(desc, 220)
+                    evaluateSpawnCandidate(desc, 200)
                 elseif desc:IsA("BasePart") and not isInsideSeat(desc) then
                     local lowName = string.lower(desc.Name)
                     if hasKeyword(lowName, SPAWN_PART_KEYWORDS) then
-                        evaluateSpawnCandidate(desc, 140)
+                        evaluateSpawnCandidate(desc, 130)
                     end
                 end
             end
         end
 
-        -- B) Oyuncuya atanmış RespawnLocation (yalnızca tekne üzerindeyse/yakınındaysa geçer)
-        local respawnLoc = LocalPlayer and LocalPlayer.RespawnLocation
-        if respawnLoc and respawnLoc:IsA("BasePart") and respawnLoc:IsDescendantOf(Workspace) then
-            evaluateSpawnCandidate(respawnLoc, 210)
-        end
-
-        -- C) Tekneye yakın çevredeki (45 stud) bağımsız SpawnLocation parçaları
+        -- C) Tekneye yakın çevredeki (40 stud) bağımsız SpawnLocation parçaları
         if boatPos then
-            for _, part in ipairs(getNearbyPartsSafe(boatPos, 45)) do
+            for _, part in ipairs(getNearbyPartsSafe(boatPos, 40)) do
                 if part and part.Parent and part:IsA("SpawnLocation") then
-                    evaluateSpawnCandidate(part, 160)
+                    evaluateSpawnCandidate(part, 150)
                 end
             end
         end
 
-        -- D) Harita genelinde tekneye bağlı/yakın SpawnLocation taraması
+        -- D) Harita genelindeki SpawnLocation nesneleri (tekneye en yakın veya takım eşleşen)
         if not bestPart then
             for _, desc in ipairs(Workspace:GetDescendants()) do
                 if desc:IsA("SpawnLocation") then
-                    evaluateSpawnCandidate(desc, 120)
+                    local dist = boatPos and (desc.Position - boatPos).Magnitude or math.huge
+                    local teamMatch = LocalPlayer and (not desc.Neutral) and (LocalPlayer.TeamColor == desc.TeamColor)
+                    local nameMatch = hasKeyword(desc.Name, BOAT_KEYWORDS) or string.find(string.lower(desc.Name), "detective", 1, true)
+                    if teamMatch or nameMatch or dist <= 55 then
+                        evaluateSpawnCandidate(desc, 120)
+                    end
                 end
             end
         end
 
         if bestPart then
             BoatMemory.SpawnPart = bestPart
-            local ref = BoatMemory.RefPart or pickBoatReferencePart(validBoat, nil)
+            local ref = BoatMemory.RefPart or pickBoatReferencePart(boatModel, nil)
             if ref and ref:IsDescendantOf(Workspace) then
-                local standCF = getStandingCFrameOnPad(bestPart, validBoat)
+                local standCF = getStandingCFrameOnPad(bestPart, boatModel)
                 if standCF then
                     BoatMemory.SpawnRelativeOffset = ref.CFrame:ToObjectSpace(standCF)
                 end
@@ -2393,7 +2273,7 @@ do
         return bestPart
     end
 
-    -- Karakterin teknede doğduğu tam konumu yakalar
+    -- Karakterin teknede/yakınında doğduğu veya düştükten sonra respawn olduğu tam konumu yakalar
     local function captureSpawnPositionIfOnBoat(character)
         if not character then return end
         local rootPart = character:WaitForChild("HumanoidRootPart", 3)
@@ -2402,8 +2282,9 @@ do
         if not rootPart.Parent then return end
 
         local spawnCF = rootPart.CFrame
-        local boatModel = (BoatMemory.BoatModel and isStrictBoatModel(BoatMemory.BoatModel)) and BoatMemory.BoatModel or nil
+        local boatModel = BoatMemory.BoatModel
 
+        -- Ayak altı veya yakın çevre ile tekneyi doğrula
         local rp = RaycastParams.new()
         rp.FilterType = Enum.RaycastFilterType.Exclude
         rp.FilterDescendantsInstances = { character }
@@ -2413,24 +2294,28 @@ do
         local hitModel = hit and hit.Instance and findBoatModelFromPart(hit.Instance) or nil
         local isOnBoat = false
 
-        if hitModel and isStrictBoatModel(hitModel) then
+        if hitModel and (string.lower(hitModel.Name) == "boat"
+            or hasKeyword(hitModel.Name, BOAT_KEYWORDS)
+            or hitModel:FindFirstChildWhichIsA("VehicleSeat", true)) then
             boatModel = hitModel
             isOnBoat = true
-        elseif boatModel then
+        elseif boatModel and boatModel:IsDescendantOf(Workspace) then
             local bcf = getTargetCFrame(boatModel)
-            if bcf and (bcf.Position - spawnCF.Position).Magnitude <= 40 then
+            if bcf and (bcf.Position - spawnCF.Position).Magnitude <= 42 then
                 isOnBoat = true
             end
         end
 
-        if isOnBoat and boatModel then
+        if isOnBoat then
             BoatMemory.CapturedSpawnCF = spawnCF
-            BoatMemory.BoatModel = boatModel
-            local ref = BoatMemory.RefPart or pickBoatReferencePart(boatModel, hit and hit.Instance or nil)
-            if ref and ref:IsDescendantOf(Workspace) then
-                BoatMemory.RefPart = ref
-                BoatMemory.DepositPart = ref
-                BoatMemory.CapturedSpawnOffset = ref.CFrame:ToObjectSpace(spawnCF)
+            if boatModel and boatModel:IsDescendantOf(Workspace) then
+                BoatMemory.BoatModel = boatModel
+                local ref = BoatMemory.RefPart or pickBoatReferencePart(boatModel, hit and hit.Instance or nil)
+                if ref and ref:IsDescendantOf(Workspace) then
+                    BoatMemory.RefPart = ref
+                    BoatMemory.DepositPart = ref
+                    BoatMemory.CapturedSpawnOffset = ref.CFrame:ToObjectSpace(spawnCF)
+                end
             end
             safeUpdateUIBoat("Boat (Spawn Yakalandı)")
         end
@@ -2448,7 +2333,6 @@ do
     -- Öncelikli teslimat noktalarını üretir: Spawn Point -> Yakalanan Respawn -> Manuel Kilit -> Öğrenilen -> İç Kıç
     local function getBoatDepositTargetCandidates(model, refPart)
         local candidates = {}
-        local validModel = (model and isStrictBoatModel(model)) and model or nil
 
         local function pushUnique(cf, label)
             if not cf then return end
@@ -2460,10 +2344,10 @@ do
             table.insert(candidates, { CF = cf, Label = label })
         end
 
-        -- 1) Teknedeki / oyuncunun tam SpawnLocation noktası
-        local spawnPart = findBoatSpawnPart(validModel)
+        -- 1) Teknedeki / oyuncunun tam SpawnLocation noktası (1. öncelik, birebir nokta atışı)
+        local spawnPart = findBoatSpawnPart(model)
         if spawnPart and spawnPart:IsDescendantOf(Workspace) then
-            pushUnique(getStandingCFrameOnPad(spawnPart, validModel), "SpawnPoint")
+            pushUnique(getStandingCFrameOnPad(spawnPart, model), "SpawnPoint")
         elseif refPart and refPart:IsDescendantOf(Workspace) and BoatMemory.SpawnRelativeOffset then
             pushUnique(refPart.CFrame:ToWorldSpace(BoatMemory.SpawnRelativeOffset), "SpawnOfset")
         end
@@ -2471,7 +2355,7 @@ do
         -- 2) Haritadan düşünce/başlarken teknede doğulan yakalanmış tam konum
         if refPart and refPart:IsDescendantOf(Workspace) and BoatMemory.CapturedSpawnOffset then
             pushUnique(refPart.CFrame:ToWorldSpace(BoatMemory.CapturedSpawnOffset), "RespawnOfset")
-        elseif BoatMemory.CapturedSpawnCF and isNearVerifiedBoat(BoatMemory.CapturedSpawnCF.Position, 45) then
+        elseif BoatMemory.CapturedSpawnCF then
             pushUnique(BoatMemory.CapturedSpawnCF, "RespawnKonum")
         end
 
@@ -2489,14 +2373,14 @@ do
             pushUnique(refPart.CFrame:ToWorldSpace(BoatMemory.LearnedSternOffset), "ÖğrenilenKıç")
         end
 
-        -- 5) Yedek: Tekne güverte sınırları İÇİNDE kalan geri çekilmiş arka kıç noktaları
-        if validModel then
-            local okBB, bbCF, bbSize = pcall(function() return validModel:GetBoundingBox() end)
-            local vs = validModel:FindFirstChildWhichIsA("VehicleSeat", true)
+        -- 5) Yedek: Güverte sınırları İÇİNDE kalan, taşmayan geri çekilmiş arka kıç noktaları
+        if model and model:IsDescendantOf(Workspace) then
+            local okBB, bbCF, bbSize = pcall(function() return model:GetBoundingBox() end)
+            local vs = model:FindFirstChildWhichIsA("VehicleSeat", true)
 
             if okBB and bbCF and bbSize then
                 local fwdSource = vs and vs.CFrame.LookVector
-                    or (validModel.PrimaryPart and validModel.PrimaryPart.CFrame.LookVector)
+                    or (model.PrimaryPart and model.PrimaryPart.CFrame.LookVector)
                     or bbCF.LookVector
                 local fwd = flatDir(fwdSource)
 
@@ -2511,6 +2395,7 @@ do
                 local centerFlat = Vector3.new(bbCF.Position.X, deckY, bbCF.Position.Z)
                 local rearDir = -fwd
 
+                -- Taşmayı önlemek için motor/korkuluk payını düşüp güverte içine oturur
                 local dSafe1 = math.max(halfLen - 5.2, 1.5)
                 local dSafe2 = math.max(halfLen - 3.6, 2.0)
                 local dSafe3 = math.max(halfLen - 2.2, 2.4)
@@ -2525,7 +2410,7 @@ do
             if refPart and refPart:IsDescendantOf(Workspace) then
                 local rearDir = -flatDir(refPart.CFrame.LookVector)
                 pushUnique(CFrame.new(refPart.Position + (rearDir * 5.0) + Vector3.new(0, 2.2, 0)), "RefKıç")
-            elseif BoatMemory.ManualLocked and BoatMemory.DepositCFrame then
+            elseif BoatMemory.DepositCFrame then
                 pushUnique(BoatMemory.DepositCFrame, "Hafıza")
             end
         end
@@ -2534,14 +2419,14 @@ do
     end
 
     local function scanBoatInteractablesOnModel(model)
-        if not model or not isStrictBoatModel(model) then return nil, nil end
+        if not model or not model.Parent then return nil, nil end
         local bestPrompt = nil
         local bestScore = -1
         local bestTouch = nil
 
         for _, desc in ipairs(model:GetDescendants()) do
             if desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector") then
-                local isValid, score = isStrictDepositEvidencePrompt(desc, false, false)
+                local isValid, score = isStrictDepositEvidencePrompt(desc, false)
                 if isValid and score > bestScore then
                     bestScore = score
                     bestPrompt = desc
@@ -2566,10 +2451,13 @@ do
         if humanoid and humanoid.SeatPart and humanoid.SeatPart.Parent then
             local seat = humanoid.SeatPart
             local model = findBoatModelFromPart(seat)
-            if model and isStrictBoatModel(model) then
+            local isBoatLike = seat:IsA("VehicleSeat")
+                or (model and (string.lower(model.Name) == "boat"
+                    or hasKeyword(model.Name, BOAT_KEYWORDS)
+                    or matchesKeyword(model.Name, CONFIG.BoatNames)
+                    or model:FindFirstChildWhichIsA("VehicleSeat", true) ~= nil))
+            if isBoatLike or not strictBoatCheck then
                 return model, pickBoatReferencePart(model, seat)
-            elseif not strictBoatCheck and seat:IsA("VehicleSeat") then
-                return nil, seat
             end
         end
 
@@ -2581,7 +2469,12 @@ do
         local hit = Workspace:Raycast(rootPart.Position + Vector3.new(0, 1, 0), Vector3.new(0, -16, 0), rayParams)
         if hit and hit.Instance and hit.Instance:IsA("BasePart") and hit.Instance ~= Workspace.Terrain then
             local model = findBoatModelFromPart(hit.Instance)
-            if model and isStrictBoatModel(model) then
+            local isBoatLike = (model and (string.lower(model.Name) == "boat"
+                    or hasKeyword(model.Name, BOAT_KEYWORDS)
+                    or matchesKeyword(model.Name, CONFIG.BoatNames)
+                    or model:FindFirstChildWhichIsA("VehicleSeat", true) ~= nil))
+                or hasKeyword(hit.Instance.Name, BOAT_KEYWORDS)
+            if isBoatLike then
                 return model, pickBoatReferencePart(model, hit.Instance)
             end
         end
@@ -2590,11 +2483,9 @@ do
     end
 
     local function bindBoatMemory(model, refPart, standCF, manualLock, sourceTag)
-        local validModel = (model and isStrictBoatModel(model)) and model or nil
-        local ref = refPart or pickBoatReferencePart(validModel, nil)
-
-        if validModel then
-            BoatMemory.BoatModel = validModel
+        local ref = refPart or pickBoatReferencePart(model, nil)
+        if model and model.Parent then
+            BoatMemory.BoatModel = model
         end
         if ref and ref.Parent then
             BoatMemory.RefPart = ref
@@ -2607,17 +2498,17 @@ do
             BoatMemory.DepositCFrame = standCF
         end
 
-        if validModel then
-            local prompt, touchPart = scanBoatInteractablesOnModel(validModel)
+        if model and model.Parent then
+            local prompt, touchPart = scanBoatInteractablesOnModel(model)
             if prompt then BoatMemory.DepositPrompt = prompt end
             if touchPart then BoatMemory.DepositTouchPart = touchPart end
-            findBoatSpawnPart(validModel)
+            findBoatSpawnPart(model)
         end
 
         local hasLiveRef = (BoatMemory.SpawnPart and BoatMemory.SpawnPart:IsDescendantOf(Workspace))
             or (BoatMemory.DepositPrompt and BoatMemory.DepositPrompt:IsDescendantOf(Workspace))
             or (BoatMemory.RefPart and BoatMemory.RefPart:IsDescendantOf(Workspace))
-            or (BoatMemory.BoatModel and isStrictBoatModel(BoatMemory.BoatModel))
+            or (BoatMemory.BoatModel and BoatMemory.BoatModel:IsDescendantOf(Workspace))
 
         BoatMemory.Verified = (hasLiveRef == true) or (manualLock == true and BoatMemory.DepositCFrame ~= nil)
         BoatMemory.VerifiedAt = os.clock()
@@ -2636,9 +2527,7 @@ do
     end
 
     function State.BoatEngine.GetLiveDepositCFrame()
-        purgeInvalidBoatMemory()
-
-        -- 1) Tekne Spawn Point (en öncelikli)
+        -- 1) Spawn Point (en öncelikli, haritadan düşünce doğulan birebir deposit konumu)
         local spawnPart = findBoatSpawnPart(BoatMemory.BoatModel)
         if spawnPart and spawnPart:IsDescendantOf(Workspace) then
             local scf = getStandingCFrameOnPad(spawnPart, BoatMemory.BoatModel)
@@ -2659,10 +2548,24 @@ do
     end
 
     function State.BoatEngine.VerifyBoat(forceRescan)
-        purgeInvalidBoatMemory()
+        if BoatMemory.DepositPrompt and (not BoatMemory.DepositPrompt:IsDescendantOf(Workspace) or isBlockedBoatPrompt(BoatMemory.DepositPrompt)) then
+            BoatMemory.DepositPrompt = nil
+        end
+        if BoatMemory.SpawnPart and not BoatMemory.SpawnPart:IsDescendantOf(Workspace) then
+            BoatMemory.SpawnPart = nil
+        end
+        if BoatMemory.RefPart and not BoatMemory.RefPart:IsDescendantOf(Workspace) then
+            BoatMemory.RefPart = nil
+        end
+        if BoatMemory.DepositPart and not BoatMemory.DepositPart:IsDescendantOf(Workspace) then
+            BoatMemory.DepositPart = nil
+        end
+        if BoatMemory.BoatModel and not BoatMemory.BoatModel:IsDescendantOf(Workspace) then
+            BoatMemory.BoatModel = nil
+        end
 
         local liveCF = State.BoatEngine.GetLiveDepositCFrame()
-        if (not liveCF) or (not BoatMemory.BoatModel and not BoatMemory.ManualLocked) or forceRescan then
+        if (not liveCF) or forceRescan then
             State.BoatEngine.ScanBoat(true)
             liveCF = State.BoatEngine.GetLiveDepositCFrame()
         end
@@ -2670,10 +2573,10 @@ do
         if not liveCF then
             BoatMemory.Verified = false
             safeUpdateUIBoat("Bulunamadı (Bin / Kaydet)")
-            return false, { Valid = false, Reason = "Doğrulanmış Boat veya Spawn Point bulunamadı" }
+            return false, { Valid = false, Reason = "Boat veya Spawn Point bulunamadı" }
         end
 
-        if BoatMemory.BoatModel and isStrictBoatModel(BoatMemory.BoatModel) then
+        if BoatMemory.BoatModel and BoatMemory.BoatModel:IsDescendantOf(Workspace) then
             local p, t = scanBoatInteractablesOnModel(BoatMemory.BoatModel)
             if p then BoatMemory.DepositPrompt = p end
             if t then BoatMemory.DepositTouchPart = t end
@@ -2719,14 +2622,12 @@ do
     end
 
     function State.BoatEngine.ScanBoat(forceMapScan)
-        purgeInvalidBoatMemory()
-
         local underModel, underRef = detectBoatUnderPlayer(true)
-        if underModel and isStrictBoatModel(underModel) then
+        if underModel or underRef then
             if not BoatMemory.ManualLocked then
-                bindBoatMemory(underModel, underRef, nil, false, underModel.Name)
+                bindBoatMemory(underModel, underRef, nil, false, "Boat")
             elseif underRef and (not BoatMemory.RefPart or not BoatMemory.RefPart:IsDescendantOf(Workspace)) then
-                BoatMemory.BoatModel = underModel
+                BoatMemory.BoatModel = underModel or BoatMemory.BoatModel
                 BoatMemory.RefPart = underRef
                 BoatMemory.DepositPart = underRef
                 BoatMemory.Verified = true
@@ -2735,13 +2636,13 @@ do
             return true
         end
 
-        if not forceMapScan and BoatMemory.BoatModel and isStrictBoatModel(BoatMemory.BoatModel) and State.BoatEngine.GetLiveDepositCFrame() then
+        if not forceMapScan and State.BoatEngine.GetLiveDepositCFrame() then
             BoatMemory.Verified = true
             return true
         end
 
         local now = os.clock()
-        if not forceMapScan and (now - lastMapScanAt) < 5 then
+        if not forceMapScan and (now - lastMapScanAt) < 7 then
             return false
         end
         lastMapScanAt = now
@@ -2750,93 +2651,74 @@ do
         local playerPos = rootPart and rootPart.Position or Vector3.zero
         local descendants = Workspace:GetDescendants()
 
-        -- 1. Aşama: Haritadaki tüm gerçek tekne modellerini topla
-        local validBoats = {}
         local bestModel, bestRef, bestPrompt = nil, nil, nil
         local bestScore = -1
         local bestDist = math.huge
 
         for i = 1, #descendants do
-            if i % 500 == 0 then task.wait() end
+            if i % 450 == 0 then task.wait() end
             local obj = descendants[i]
-            if obj and obj:IsA("Model") and not isPlayerCharacterDescendant(obj) and isStrictBoatModel(obj) then
-                local ref = pickBoatReferencePart(obj, nil)
-                local cf = getTargetCFrame(obj) or (ref and ref.CFrame)
-                if cf then
-                    table.insert(validBoats, { Model = obj, Ref = ref, Pos = cf.Position })
-                    local lowName = string.lower(obj.Name)
-                    local isExactBoat = (lowName == "boat")
-                    local isNamedBoat = hasKeyword(lowName, BOAT_KEYWORDS) or matchesKeyword(lowName, CONFIG.BoatNames)
-                    local score = isExactBoat and 220 or (isNamedBoat and 175 or 140)
-                    local dist = (cf.Position - playerPos).Magnitude
-                    if score > bestScore or (score == bestScore and dist < bestDist) then
-                        bestScore = score
-                        bestDist = dist
-                        bestModel = obj
-                        bestRef = ref
-                    end
-                end
-            end
-        end
-
-        -- 2. Aşama: Yalnızca doğrulanmış bir tekneye ait veya hemen yanındaki "Deposit Evidence" istemlerini eşleştir
-        for i = 1, #descendants do
-            if i % 500 == 0 then task.wait() end
-            local obj = descendants[i]
-            if obj and obj.Parent and (obj:IsA("ProximityPrompt") or obj:IsA("ClickDetector")) and not isPlayerCharacterDescendant(obj) then
-                if not isBlockedBoatPrompt(obj) then
-                    local txt = promptText(obj)
-                    local pName = obj.Parent and string.lower(obj.Parent.Name) or ""
-                    local combined = txt .. " " .. pName
-                    local isExact = hasKeyword(combined, EXACT_DEPOSIT_KEYWORDS)
-                    local isStrict = isExact or hasKeyword(combined, STRICT_DEPOSIT_KEYWORDS)
-                        or (type(CONFIG.DepositKeywords) == "table" and matchesKeyword(combined, CONFIG.DepositKeywords))
-
-                    if isStrict then
-                        local ownerBoat = findBoatModelFromPart(obj.Parent)
+            if obj and obj.Parent and not isPlayerCharacterDescendant(obj) then
+                if obj:IsA("ProximityPrompt") or obj:IsA("ClickDetector") then
+                    local okDep, depScore = isStrictDepositEvidencePrompt(obj, false)
+                    if okDep then
                         local cf = getTargetCFrame(obj)
-
-                        -- İstem doğrudan bir tekne modelinin içinde değilse, 40 stud yakınında doğrulanmış bir tekne ara
-                        if not ownerBoat and cf then
-                            local nearestDist = 40
-                            for _, b in ipairs(validBoats) do
-                                local d = (b.Pos - cf.Position).Magnitude
-                                if d <= nearestDist then
-                                    nearestDist = d
-                                    ownerBoat = b.Model
-                                end
-                            end
-                        end
-
-                        -- Tekneyle ilişkisi kanıtlanamayan harita nesneleri kesinlikle reddedilir
-                        if ownerBoat and isStrictBoatModel(ownerBoat) then
-                            local ref = pickBoatReferencePart(ownerBoat, obj.Parent:IsA("BasePart") and obj.Parent or nil)
-                            local score = isExact and 320 or 250
-                            local dist = cf and (cf.Position - playerPos).Magnitude or math.huge
+                        if cf then
+                            local dist = (cf.Position - playerPos).Magnitude
+                            local score = depScore + (isInstanceOnKnownBoat(obj) and 20 or 0)
                             if score > bestScore or (score == bestScore and dist < bestDist) then
                                 bestScore = score
                                 bestDist = dist
                                 bestPrompt = obj
-                                bestModel = ownerBoat
+                                bestModel = findBoatModelFromPart(obj.Parent)
+                                bestRef = pickBoatReferencePart(bestModel, obj.Parent:IsA("BasePart") and obj.Parent or nil)
+                            end
+                        end
+                    end
+                elseif obj:IsA("Model") then
+                    local lowName = string.lower(obj.Name)
+                    local isExactBoat = (lowName == "boat")
+                    if isExactBoat or hasKeyword(lowName, BOAT_KEYWORDS) or matchesKeyword(lowName, CONFIG.BoatNames) then
+                        local ref = pickBoatReferencePart(obj, nil)
+                        if ref then
+                            local score = isExactBoat and 140 or 80
+                            local dist = (ref.Position - playerPos).Magnitude
+                            if score > bestScore or (score == bestScore and dist < bestDist) then
+                                bestScore = score
+                                bestDist = dist
+                                bestModel = obj
                                 bestRef = ref
                             end
                         end
+                    end
+                elseif obj:IsA("VehicleSeat") then
+                    local model = findBoatModelFromPart(obj)
+                    local isExactBoat = model and string.lower(model.Name) == "boat"
+                    local isNamedBoat = (model and (hasKeyword(model.Name, BOAT_KEYWORDS) or matchesKeyword(model.Name, CONFIG.BoatNames)))
+                        or hasKeyword(obj.Name, BOAT_KEYWORDS)
+                    local score = isExactBoat and 135 or (isNamedBoat and 85 or 50)
+                    local dist = (obj.Position - playerPos).Magnitude
+                    if score > bestScore or (score == bestScore and dist < bestDist) then
+                        bestScore = score
+                        bestDist = dist
+                        bestModel = model
+                        bestRef = obj
                     end
                 end
             end
         end
 
-        if bestModel and isStrictBoatModel(bestModel) then
+        if bestPrompt or bestRef or bestModel then
             if bestPrompt then BoatMemory.DepositPrompt = bestPrompt end
-            bindBoatMemory(bestModel, bestRef, nil, false, bestModel.Name)
+            bindBoatMemory(bestModel, bestRef, nil, false, bestModel and bestModel.Name or "Boat")
             return true
         end
 
-        -- Tekne modeli henüz stream edilmediyse yalnızca "boat/detective" isimli SpawnLocation'ı yakala
+        -- Tekne modeli bulunamasa bile RespawnLocation / SpawnLocation varsa yakala
         local fallbackSpawn = findBoatSpawnPart(nil)
         if fallbackSpawn then
             BoatMemory.Verified = true
-            safeUpdateUIBoat("Boat Spawn Hazır")
+            safeUpdateUIBoat("Spawn Point Hazır")
             return true
         end
 
@@ -2854,12 +2736,14 @@ do
 
         local model, refPart = detectBoatUnderPlayer(false)
 
-        if not model or not isStrictBoatModel(model) then
-            local parts = getNearbyPartsSafe(rootPart.Position, 35)
+        if not refPart then
+            local parts = getNearbyPartsSafe(rootPart.Position, 30)
             for _, part in ipairs(parts) do
                 if part and part.Parent and not isPlayerCharacterDescendant(part) then
                     local m = findBoatModelFromPart(part)
-                    if m and isStrictBoatModel(m) then
+                    if part:IsA("VehicleSeat")
+                        or (m and (string.lower(m.Name) == "boat" or hasKeyword(m.Name, BOAT_KEYWORDS)))
+                        or hasKeyword(part.Name, BOAT_KEYWORDS) then
                         model = m
                         refPart = pickBoatReferencePart(model, part)
                         break
@@ -2887,7 +2771,7 @@ do
         local function consider(inst)
             if not inst or seen[inst] or not inst.Parent then return end
             seen[inst] = true
-            local okDep, score = isStrictDepositEvidencePrompt(inst, true, true)
+            local okDep, score = isStrictDepositEvidencePrompt(inst, true)
             if not okDep then return end
 
             local cf = getTargetCFrame(inst)
@@ -2906,7 +2790,7 @@ do
             consider(BoatMemory.DepositPrompt)
         end
 
-        if BoatMemory.BoatModel and isStrictBoatModel(BoatMemory.BoatModel) then
+        if BoatMemory.BoatModel and BoatMemory.BoatModel:IsDescendantOf(Workspace) then
             for _, desc in ipairs(BoatMemory.BoatModel:GetDescendants()) do
                 if desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector") then
                     consider(desc)
@@ -2930,23 +2814,22 @@ do
     end
 
     local function waitForDepositEvidenceAtStern(timeoutSec, checkAliveFn)
-        local deadline = os.clock() + (timeoutSec or 0.85)
+        local deadline = os.clock() + (timeoutSec or 0.75)
         while os.clock() < deadline do
             if checkAliveFn and not checkAliveFn() then return nil end
             local _, rp = getCharacterParts()
             if not rp then return nil end
-            local found = findActiveDepositEvidencePrompt(rp.Position, 28)
+            local found = findActiveDepositEvidencePrompt(rp.Position, 26)
             if found then return found end
             task.wait(0.06)
         end
         local _, rp = getCharacterParts()
-        return rp and findActiveDepositEvidencePrompt(rp.Position, 28) or nil
+        return rp and findActiveDepositEvidencePrompt(rp.Position, 26) or nil
     end
 
-    -- Yatay sapmasız (Vector3.zero) tam tekne Spawn/Deposit noktasına iniş
+    -- Yatay sapmasız (Vector3.zero) tam Spawn/Deposit noktasına iniş
     function State.BoatEngine.GoToBoat(checkAliveFn)
-        purgeInvalidBoatMemory()
-        local valid, info = State.BoatEngine.VerifyBoat(BoatMemory.BoatModel == nil and not BoatMemory.ManualLocked)
+        local valid, info = State.BoatEngine.VerifyBoat(false)
         if not valid then
             safeUpdateUIStatus("Boat & Spawn Point aranıyor...")
             valid, info = State.BoatEngine.VerifyBoat(true)
@@ -2966,6 +2849,7 @@ do
         requestStreamAt(info.CFrame.Position)
         safeUpdateUIStatus(info.HasSpawn and "Tekne Spawn (Deposit) noktasına gidiliyor..." or "Tekne kıç güvertesine gidiliyor...")
 
+        -- Vector3.zero ile CONFIG.OffsetDistance yatay kayması tamamen devre dışı bırakılır
         local arrived = moveToCFrame(info.CFrame, Vector3.zero, checkAliveFn)
         if not arrived then
             return false, nil
@@ -2982,7 +2866,7 @@ do
 
         -- İniş sonrası tekne merkezine doğru hizalan
         local _, rpFinal = getCharacterParts()
-        if rpFinal and BoatMemory.BoatModel and isStrictBoatModel(BoatMemory.BoatModel) then
+        if rpFinal and BoatMemory.BoatModel and BoatMemory.BoatModel:IsDescendantOf(Workspace) then
             local bcf = getTargetCFrame(BoatMemory.BoatModel)
             if bcf then
                 pcall(function()
@@ -2997,7 +2881,7 @@ do
     end
 
     local function triggerDepositEvidencePrompt(inst, checkAliveFn)
-        if not isStrictDepositEvidencePrompt(inst, true, true) then
+        if not isStrictDepositEvidencePrompt(inst, true) then
             return false
         end
 
@@ -3005,6 +2889,7 @@ do
         if not rootPart then return false end
         unseatCharacter(humanoid, rootPart)
 
+        -- Zaten 10 stud menzil içindeysek pozisyonu bozma (dışarı taşmayı engeller)
         local cf = getTargetCFrame(inst)
         if cf and (rootPart.Position - cf.Position).Magnitude > 10 then
             moveToCFrame(cf, Vector3.new(0, 1.0, 0), checkAliveFn)
@@ -3021,7 +2906,7 @@ do
                 origLOS = inst.RequiresLineOfSight
                 origDist = inst.MaxActivationDistance
                 inst.RequiresLineOfSight = false
-                inst.MaxActivationDistance = math.max(origDist, 22)
+                inst.MaxActivationDistance = math.max(origDist, 20)
             end)
 
             local fired = false
@@ -3072,7 +2957,6 @@ do
                 return true
             end
 
-            purgeInvalidBoatMemory()
             local startCount = select(1, syncBackpackGuiCounter()) or State.CurrentCollected or 0
             local arrived = State.BoatEngine.GoToBoat(checkAlive)
             if not arrived then return false end
@@ -3081,15 +2965,9 @@ do
             if not rootPart then return false end
             unseatCharacter(humanoid, rootPart)
 
-            -- 8/8 anında tekne üzerinde yeni açılan "Deposit Evidence" istemini zorunlu tara
-            if BoatMemory.BoatModel and isStrictBoatModel(BoatMemory.BoatModel) then
-                local p = scanBoatInteractablesOnModel(BoatMemory.BoatModel)
-                if p then BoatMemory.DepositPrompt = p end
-            end
-
-            -- 1) İndirilen tekne Spawn Point / kıç noktasında "Deposit Evidence" bekle
+            -- 1) İndirilen Spawn Point / kıç noktasında "Deposit Evidence" bekle
             safeUpdateUIStatus("Tekne Spawn noktasında 'Deposit Evidence' bekleniyor...")
-            local depositPrompt = waitForDepositEvidenceAtStern(0.85, checkAlive)
+            local depositPrompt = waitForDepositEvidenceAtStern(0.75, checkAlive)
 
             -- 2) Henüz çıkmadıysa öncelikli güverte adaylarına (taşmadan) hizalan
             if not depositPrompt then
@@ -3102,11 +2980,11 @@ do
                     unseatCharacter(humCur, rpCur)
 
                     if (rpCur.Position - item.CF.Position).Magnitude > 1.8 then
-                        safeUpdateUIStatus(string.format("Tekne Deposit noktasına hizalanıyor: %s (%d/%d)", item.Label, idx, #candidates))
+                        safeUpdateUIStatus(string.format("Deposit noktasına hizalanıyor: %s (%d/%d)", item.Label, idx, #candidates))
                         moveToCFrame(item.CF, Vector3.zero, checkAlive)
                     end
 
-                    depositPrompt = waitForDepositEvidenceAtStern(0.75, checkAlive)
+                    depositPrompt = waitForDepositEvidenceAtStern(0.70, checkAlive)
                     if depositPrompt then
                         break
                     end
@@ -3114,7 +2992,7 @@ do
             end
 
             if not depositPrompt then
-                safeUpdateUIStatus("Teknede 'Deposit Evidence' çıkmadı! O noktadayken 'Tekne Kaydet'e basın.")
+                safeUpdateUIStatus("'Deposit Evidence' çıkmadı! O noktadayken 'Tekne Kaydet'e basın.")
                 return false
             end
 
@@ -3125,11 +3003,11 @@ do
                 BoatMemory.LearnedSternOffset = BoatMemory.RefPart.CFrame:ToObjectSpace(rpFound.CFrame)
             end
 
-            -- 3) Yalnızca tekne üzerinde doğrulanmış "Deposit Evidence" etkileşimini tetikle
+            -- 3) Yalnızca doğrulanmış "Deposit Evidence" etkileşimini tetikle
             local anyTriggered = false
             for _ = 1, 3 do
                 if not checkAlive() then break end
-                if not isStrictDepositEvidencePrompt(depositPrompt, true, true) then
+                if not isStrictDepositEvidencePrompt(depositPrompt, true) then
                     depositPrompt = waitForDepositEvidenceAtStern(0.45, checkAlive)
                     if not depositPrompt then break end
                 end
@@ -3192,7 +3070,6 @@ do
         end
     end)
 end
-
 
 -- ==========================================
 -- 5. DETECTIVE AI ÇEKİRDEK, DECAY, SPATIAL DIFFUSION, UCB1 & JSON v3
