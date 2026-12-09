@@ -1,43 +1,36 @@
-# zattavimXcanefXeFeX2403
-**🇹🇷 [TÜRKÇE] ROBLOX SQUID GAME X - DEDEKTİF OTO FARM**
+# **🇹🇷 [TÜRKÇE] ROBLOX SQUID GAME X - DEDEKTİF OTO FARM**
 
-1- Kurulum:
-Arceus X uygulamasının son sürümünü indirin ➜ https://spdmteam.com/index?os=android
+**1- Kurulum:**
+*Arceus X uygulamasının son sürümünü indirin ➜ https://spdmteam.com/index?os=android*
 
-2- Çalıştırma:
-↓Arceus X uygulaması üzerinden aşağıdaki bu scripti çalıştırın↓
+**2- Çalıştırma:**
+*↓Arceus X uygulaması üzerinden aşağıdaki bu scripti çalıştırın↓*
 
-loadstring(game:HttpGet(“https://raw.githubusercontent.com/zattavim/zattavimXcanefXeFeX2403/refs/heads/main/script.lua”))()
+**script:** loadstring(game:HttpGet(“https://raw.githubusercontent.com/zattavim/zattavimXcanefXeFeX2403/refs/heads/main/script.lua”))()
 
 Nasıl Çalıştırılır? ➜ 
 
-3- Önemli Bilgiler:
+**3- Önemli Bilgiler:**
 
-a) Dedektif rolünü seçip scripti çalıştırdığınızda öncelikle __tekneyi doğru adaya yerleştirin normal dedektif oynuyormuş gibi.__
+**a)** Devriye ve kanıt toplama aracı çalıştıktan sonra tekneye kanıt depozit etme bölümü cooldown'a girer, bu oyun yapımcılarının getirdiği bir özelliktir ve baypas edilemez. Bu cooldown'a uymak için menüden cooldown tazeleyi aktifleştirin ve 2 kere asansörle yukarı aşağı inip çıkın, ardından 30 sn beklemeniz gerekecektir cooldown res'lendiği için. diğer etapta bekleme süresi 1dk'dır. bu şekilde 30s-1dk döngüsüyle total 8 kere devam eder. 8.'den sonra da tek bir oyunda toplanabilecek kanıt limite ulaşırsınız. bunu da otomatikleştirmek için asansörün girişindeki "lobby" etkileşiminin yakınında hile menüsünden "asansörü kaydet" butonuna basın, bot bunu oto yapacaktır.
 
-b) İlk tur kanıtlarınızı oto toplayıp tekneye depozit edecektir kod ama __daha sonrasındaki kanıt depolamaları için her seferinde tekneden uzaklaşın koşun etrafı gezin tekneden uzak olun sonra kanıtları yerleştirin.__ Yoksa kanıtlar tekneye gitmeyecektir. Bu benlik bir şey değil oyunun getirdiği bir güncelleme. Script menü üzerinden hileyi açın, ilk tur oto toplasın bırakın ikinci tur da oto toplasın ama 3. turda 8/8 kanıt olunca hileyi kapatın ve aşağıdaki adımları izleyin:
+**b)** Developer'ların bunun gibi scriptlerin önüne geçmek için ekledikleri:
+"tek 1 oyunluk tekneye kanıt teslim etme limiti (8 kere)"
+"24 saatlik total kanıt teslim etme limiti - başka serverdan farklı bir oyuna girseniz bile 24sa sonra açılır (prestige seviyenize göre değişir)"
+"tekneye eklenen cooldown döngüsü (30sn ve 1dk sırasıyla - ilk 2 teslimden sonra başlar)
+"tekne cooldown'ının resetlenmesi zorunluluğu (asansörde 2 kere yukarı aşağı yapmak)"
 
-* ÖNCE 30 SANİYE TEKNEDEN BELİRLİ BİR MESAFE UZAK DURUN ADAYI GEZİN ZAMAN GEÇİRİN SONRA KANITI YERLEŞTİRİN. HİLEYİ TEKRAR AÇIP HEMEN 8/8 KANIT TOPLAYIN.
-* BU SEFER 60 SANİYE AYNI ŞEKİL BEKLEMENİZ GEREKİR SONRA YERLEŞTİRİN.
-* BEKLEYİN DERKEN ADANIN BÖLÜMLERİNİ GEZİN TEKNDEN UZAK OLMANIZ GEREKİR.
-* BUNU BÖYLE 30-60 ŞEKLİNDE TEKRARLAYIN ZATEN 8. KANIT DEPOZİTİNDEN SONRA LİMİTE ULAŞACAKSINIZ YENİ OYUNA GEÇİN OTO COINS KASIN.
+**c)** Yukarıdakileri engelleri aşarak oto farma ulaşmak için mecburen ilk 2 teslimattan sonra asansörden cooldown resetlemeniz ve her teslimden önce 30sn ve 1dk döngüsünü beklemeniz gerekir. 
 
-KISACA:
-1- HİLEYİ AÇ 8/8 KANIT OTO TOPLANIP SENİ TEKNEYE GÖTÜRÜP DEVAM EDECEK FARM'A
-2- 2. SEFERDEN SONRA 30 SANİYE TEKNEDEN UZAK BİR YERLERE GİDİN GEZİN SONRA TEKNEYE GELİN 
-3- 3. SEFERDEN SONRA 60 SANİYE BUNU YAPIN SONRAKİ SEFER TEKRAR 30SN BU ŞEKİLDE DÖNGÜLEYİN.
+**d)** Oyuna tecrübeli bir guard gelirse ilk döngüyü yapıp oyundan çıkmanız tavsiye edilir çünkü oyun içi /cheaterReport (username) komutunu kullanarak sizi reportlayıp akabinde dc'den banlatabilir. bunun önüne geçebilmek için oyundan server listesine girip daha az tecrübeli oyuncular üzerinde hileyi kullanmanız tavsiye edilir (win/coin oranı düşük oyuncuların olduğu server'lara yönelin) (oyun içi leaderboard'dan kontrol edilir)
 
-- SADECE 30-60SN'DE BİR COINS'LERİNİZİ OTO KASACAKSINIZ.
+**e)** Dedektif rolünü seçmeden önce oyunda en az 1 guard olduğundan emin olun yoksa dedective meter'ınız fullendiğinde ölürsünüz.
 
 
 HİLE MENÜSÜ İÇERİĞİ:
-1- NOCLIP HİLESİ
-2- TELEPORT + TWEEN HİLESİ
-3- OTO KANIT TOPLAMA + TESPİT ETME
-4- OTO 8/8 KANIT OLUNCA TEKNEYE GÖTÜRME
-5- KANIT SAYISI ÖZELLEŞTİRME
-6- OTO GİDİLEN BÖLGE YERLERİ ÖZELLEŞTİRME
-7- TEKNE YERİ MODELLEME HAFIZASI
-8- YAKINLARDAKİ KANITLARI TANIMA MEKANİZMASI
-9- ÖNBELLEĞİ TEMİZLEYEREK KANIT VE BÖLGE YENİLEME YETENEĞİ
-10- AKILLI KARAKTER POZİSYON & HAREKET BECERİSİ
+1- Oto kanıt toplama ve depozit etme
+2- Yakındaki kanıtları tarama ve öğrenme
+3- Tekne, asansör ve kanıt bölgesi kaydetme
+4- Bölge ve tekne konumu yeniden tarama / önbelleği temizleme
+5- Işınlanma, tween ve no-clip
+
