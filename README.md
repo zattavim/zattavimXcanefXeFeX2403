@@ -39,15 +39,17 @@ Before choosing the detective role, make sure there is at least one guard in the
 
 # HACK MENU FEATURES
 
-- Auto evidence collection and deposit
+- [AUTO] evidence collection and deposit
 
-- Scanning and learning from nearby evidence
+- [SCANNING & LEARNING] from nearby evidence
 
-- Saving boat, elevator, and evidence areas
+- [SAVING] boat, elevator, and evidence areas
 
-- Rescan region and boat location and clear cache
+- [RESCAN] region and boat location and [CLEAR] cache
 
-- Teleport, tween and no-clip
+- [TELEPORT]
+
+- [NOCLIP]
 
 # Quesitons
 
