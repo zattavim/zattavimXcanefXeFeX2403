@@ -65,7 +65,7 @@ The script currently only supports the Turkish language, various languages will 
 
 - [NOCLIP]
 
-  AND MUCH MORE IN THE GAME... [AI INTEGRATION AND OPTIMIZATION...]
+- AND MUCH MORE IN THE GAME... [AI INTEGRATION AND OPTIMIZATION...]
 
 # Quesitons
 
