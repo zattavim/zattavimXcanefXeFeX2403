@@ -68,6 +68,20 @@ The script currently only supports the Turkish language, various languages will 
 
 - AND MUCH MORE IN THE GAME... [AI INTEGRATION AND OPTIMIZATION...]
 
+# Disclaimer
+
+The scripts, tools and information provided here are strictly for educational and research purposes only. Using third-party executors or running exploit scripts in Roblox is a direct violation of the Roblox Terms of Service.
+
+By choosing to download, execute, or use any third-party software or scripts mentioned, you acknowledge and agree to the following:
+
+1) **Account Risk:** Using exploits can result in temporary suspensions, permanent account bans, or IP bans from Roblox.
+
+2) **Security & Malware:** Third-party executors carry inherent security risks, including potential malware, data theft, or device compromise.
+
+3) **No Liability:** I am not affiliated with Roblox Corporation or the developers of any third-party executors. I take no responsibility or liability for any account bans, data loss, device damage, or any other consequences resulting from the use of this content.
+
+### Use at your own risk.
+
 # Quesitons
 
 - **How do I get a key in Arceus X? -->** *https://youtube.com/shorts/JG4_J0d-TZg?si=lcqeU5K8_nbkND3R*
