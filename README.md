@@ -1,9 +1,9 @@
 # **🇹🇷 [TÜRKÇE] ROBLOX SQUID GAME X - DEDEKTİF OTO FARM**
 
-### Kurulum
+### 1- Kurulum
 *Arceus X uygulamasının son sürümünü indirin ➜ https://spdmteam.com/index?os=android*
 
-### Çalıştırma
+### 2- Çalıştırma
 *↓Arceus X uygulaması üzerinden aşağıdaki bu scripti çalıştırın↓*
 
 **script ➜** loadstring(game:HttpGet(“https://raw.githubusercontent.com/zattavim/zattavimXcanefXeFeX2403/refs/heads/main/script.lua”))()
@@ -12,26 +12,27 @@
 
 ### Önemli Bilgiler
 
-# **a)** 
+# Cooldown Resetleme
 Devriye ve kanıt toplama aracı çalıştıktan sonra tekneye kanıt depozit etme bölümü cooldown'a girer, bu oyun yapımcılarının getirdiği bir özelliktir ve baypas edilemez. Bu cooldown'a uymak için menüden cooldown tazeleyi aktifleştirin ve 2 kere asansörle yukarı aşağı inip çıkın, ardından 30 sn beklemeniz gerekecektir cooldown res'lendiği için. diğer etapta bekleme süresi 1dk'dır. bu şekilde 30s-1dk döngüsüyle total 8 kere devam eder. 8.'den sonra da tek bir oyunda toplanabilecek kanıt limite ulaşırsınız. bunu da otomatikleştirmek için asansörün girişindeki "lobby" etkileşiminin yakınında hile menüsünden "asansörü kaydet" butonuna basın, bot bunu oto yapacaktır.
 
-# **b)**
+# Updatelenen Özellikler
 **Developer'ların bunun gibi scriptlerin önüne geçmek için ekledikleri:**
 "tek 1 oyunluk tekneye kanıt teslim etme limiti (8 kere)"
 "24 saatlik total kanıt teslim etme limiti - başka serverdan farklı bir oyuna girseniz bile 24sa sonra açılır (prestige seviyenize göre değişir)"
 "tekneye eklenen cooldown döngüsü (30sn ve 1dk sırasıyla - ilk 2 teslimden sonra başlar)
 "tekne cooldown'ının resetlenmesi zorunluluğu (asansörde 2 kere yukarı aşağı yapmak)"
 
-# **c)** 
+# Yapman Gerekenler
 Yukarıdakileri engelleri aşarak oto farma ulaşmak için mecburen ilk 2 teslimattan sonra asansörden cooldown resetlemeniz ve her teslimden önce 30sn ve 1dk döngüsünü beklemeniz gerekir. 
 
-# **d)** 
+# Tavsiye Edilenler
 Oyuna tecrübeli bir guard gelirse ilk döngüyü yapıp oyundan çıkmanız tavsiye edilir çünkü oyun içi /cheaterReport (username) komutunu kullanarak sizi reportlayıp akabinde dc'den banlatabilir. bunun önüne geçebilmek için oyundan server listesine girip daha az tecrübeli oyuncular üzerinde hileyi kullanmanız tavsiye edilir (win/coin oranı düşük oyuncuların olduğu server'lara yönelin) (oyun içi leaderboard'dan kontrol edilir)
 
 **e)** Dedektif rolünü seçmeden önce oyunda en az 1 guard olduğundan emin olun yoksa dedective meter'ınız fullendiğinde ölürsünüz.
 
 
-### HİLE MENÜSÜ İÇERİĞİ:
+# Hile Menüsü İçeriği
+
 1- Oto kanıt toplama ve depozit etme
 
 2- Yakındaki kanıtları tarama ve öğrenme
