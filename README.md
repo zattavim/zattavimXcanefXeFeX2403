@@ -39,13 +39,21 @@ Before choosing the detective role, make sure there is at least one guard in the
 
 # HACK MENU FEATURES
 
-- [AUTO] evidence collection and deposit
+- [AUTO] evidence collection
 
-- [SCANNING & LEARNING] from nearby evidence
+- [AUTO] evidence deposit
 
-- [SAVING] boat, elevator, and evidence areas
+- [LEARN] from nearby evidence
+
+- [SCAN] all the island
+
+- [SAVE] boat, elevator and evidence areas
 
 - [RESCAN] region and boat location and [CLEAR] cache
+
+- [COOLDOWN RESET] lobby and facility interactions
+
+- [TOOL] evidence counting
 
 - [TELEPORT]
 
@@ -57,6 +65,5 @@ Before choosing the detective role, make sure there is at least one guard in the
 
 - **How do I use the app? -->** *https://youtu.be/jYEheNVuY9A?si=WEvtQKql9mJ061vK*
 
- ### **KEEP THE APP UP TO DATE!**
 
 
