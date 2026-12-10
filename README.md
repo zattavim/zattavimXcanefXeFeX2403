@@ -28,19 +28,19 @@ Yukarıdakileri engelleri aşarak oto farma ulaşmak için mecburen ilk 2 teslim
 ### Tavsiye Edilenler
 Oyuna tecrübeli bir guard gelirse ilk döngüyü yapıp oyundan çıkmanız tavsiye edilir çünkü oyun içi /cheaterReport (username) komutunu kullanarak sizi reportlayıp akabinde dc'den banlatabilir. bunun önüne geçebilmek için oyundan server listesine girip daha az tecrübeli oyuncular üzerinde hileyi kullanmanız tavsiye edilir (win/coin oranı düşük oyuncuların olduğu server'lara yönelin) (oyun içi leaderboard'dan kontrol edilir)
 
-## Uyarı
+### Uyarı
 Dedektif rolünü seçmeden önce oyunda en az 1 guard olduğundan emin olun yoksa dedective meter'ınız fullendiğinde ölürsünüz.
 
 
 # Hile Menüsü İçeriği
 
-1- Oto kanıt toplama ve depozit etme
+- Oto kanıt toplama ve depozit etme
 
-2- Yakındaki kanıtları tarama ve öğrenme
+- Yakındaki kanıtları tarama ve öğrenme
 
-3- Tekne, asansör ve kanıt bölgesi kaydetme
+- Tekne, asansör ve kanıt bölgesi kaydetme
 
-4- Bölge ve tekne konumu yeniden tarama / önbelleği temizleme
+- Bölge ve tekne konumu yeniden tarama / önbelleği temizleme
 
-5- Işınlanma, tween ve no-clip
+- Işınlanma, tween ve no-clip
 
