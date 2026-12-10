@@ -28,7 +28,7 @@ After the patrol and evidence collection vehicle has operated, the boat's eviden
 To reach the auto farm by overcoming the above obstacles, you are forced to reset the cooldown of the elevator after the first two deliveries and wait for the 30-second and 1-minute cycle before each delivery. For a more natural look: go in and out of rooms like the kitchen and control room.
 
 ### Advised
-If an experienced guard joins the game, it is recommended to make the first round and leave the game, because they can report you using the in-game /cheaterReport (username) command and then get you banned from the DC. To prevent this, it is recommended to enter the game's server list and use the cheat on less experienced players (target servers with players who have a low win/coin ratio, which can be checked via the in-game leaderboard).
+If an experienced guard joins the game, it is recommended to make the first round and leave the game, because they can report you using the in-game /cheaterReport (username) command and then get you banned from the game & DC. To prevent this, it is recommended to enter the game's server list and use the cheat on less experienced players (target servers with players who have a low win/coin ratio, which can be checked via the in-game leaderboard).
 If you leave the game without the person who will report you typing in the chat, the command won't work. This command notifies you and sends a video recording of your last 70 seconds to the game developers via Discord. 
 
 ### Warning
