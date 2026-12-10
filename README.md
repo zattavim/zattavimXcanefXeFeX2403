@@ -22,13 +22,7 @@ After the patrol and evidence collection vehicle has operated, the boat's eviden
 ### Updated Features
 **Developers add this to prevent scripts like this:**
 
-"limit for delivering evidence to a single boat for a single game (8 times)"
-
-"24-hour total evidence submission limit - it unlocks after 24 hours even if you enter a different game from another server (it varies depending on your prestige level)"
-
-"boat cooldown cycle added (30s and 1m respectively - starts after the first 2 deliveries)
-
-"obligation to reset boat cooldown (going up and down twice in the elevator)"
+*"limit for delivering evidence to a single boat for a single game (8 times)"*, *"24-hour total evidence submission limit - it unlocks after 24 hours even if you enter a different game from another server (it varies depending on your prestige level)"* *"boat cooldown cycle added (30s and 1m respectively - starts after the first 2 deliveries)*, *"obligation to reset boat cooldown (going up and down twice in the elevator)"*
 
 ### What You Need To Do
 To reach the auto farm by overcoming the above obstacles, you are forced to reset the cooldown of the elevator after the first two deliveries and wait for the 30-second and 1-minute cycle before each delivery. For a more natural look: go in and out of rooms like the kitchen and control room.
