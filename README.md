@@ -2,10 +2,12 @@
 
 ### 1- SETUP
 Delete Roblox
+
 Download the latest version of the Arceus X app ➜ *https://spdmteam.com/index?os=android*
 
 ### 2- ACTIVATE
 Open the app and enter Squid Game X
+
 Run the following script through the Arceus X app
 
 - **script** ➜ *loadstring(game:HttpGet(“https://raw.githubusercontent.com/zattavim/zattavimXcanefXeFeX2403/refs/heads/main/script.lua”))()*
