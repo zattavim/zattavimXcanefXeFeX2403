@@ -21,9 +21,13 @@ After the patrol and evidence collection vehicle has operated, the boat's eviden
 
 ### Updated Features
 **Developers add this to prevent scripts like this:**
-"Limit for delivering evidence to a single boat for a single game (8 times)"
+
+"limit for delivering evidence to a single boat for a single game (8 times)"
+
 "24-hour total evidence submission limit - it unlocks after 24 hours even if you enter a different game from another server (it varies depending on your prestige level)"
+
 "boat cooldown cycle added (30s and 1m respectively - starts after the first 2 deliveries)
+
 "obligation to reset boat cooldown (going up and down twice in the elevator)"
 
 ### What You Need To Do
