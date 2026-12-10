@@ -53,8 +53,6 @@ Before choosing the detective role, make sure there is at least one guard in the
 
 # Quesitons
 
-- **How to execute script? -->** *https://youtu.be/k5NzBFvsNAo?si=EASjmgBa-BDdTwcb*
-
 - **How do I get a key in Arceus X? -->** *https://youtube.com/shorts/JG4_J0d-TZg?si=lcqeU5K8_nbkND3R*
 
 - **How do I use the app? -->** *https://youtu.be/jYEheNVuY9A?si=WEvtQKql9mJ061vK*
