@@ -29,8 +29,12 @@ To reach the auto farm by overcoming the above obstacles, you are forced to rese
 ### Advised
 If an experienced guard joins the game, it is recommended to make the first round and leave the game, because they can report you using the in-game /cheaterReport (username) command and then get you banned from the DC. To prevent this, it is recommended to enter the game's server list and use the cheat on less experienced players (target servers with players who have a low win/coin ratio, which can be checked via the in-game leaderboard).
 
+If you leave the game without the person who will report you typing in the chat, the command won't work. This command notifies you and sends a video recording of your last 70 seconds to the game developers via Discord. 
+
 ### Warning
 Before choosing the detective role, make sure there is at least one guard in the game, otherwise you will die when your detective meter is full.
+
+**check the leaderboard -->** *https://youtube.com/shorts/8ten2GP4fYI?si=GjhrpF4X516VjgGw*
 
 
 # HACK MENU FEATURES
@@ -44,4 +48,15 @@ Before choosing the detective role, make sure there is at least one guard in the
 - Rescan region and boat location and clear cache
 
 - Teleport, tween and no-clip
+
+# Quesitons
+
+- **How to execute script? -->** *https://youtu.be/k5NzBFvsNAo?si=EASjmgBa-BDdTwcb*
+
+- **How do I get a key in Arceus X? -->** *https://youtube.com/shorts/JG4_J0d-TZg?si=lcqeU5K8_nbkND3R*
+
+- **How do I use the app? -->** *https://youtu.be/jYEheNVuY9A?si=WEvtQKql9mJ061vK*
+
+ ### **KEEP THE APP UP TO DATE!**
+
 
