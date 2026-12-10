@@ -37,8 +37,8 @@ Before choosing the detective role, make sure there is at least one guard in the
 - **check server list -->** *https://youtu.be/vEH-H3v8tSo?si=YuopIuyO_UFOHnUM*
 - **check the leaderboard -->** *https://youtube.com/shorts/8ten2GP4fYI?si=GjhrpF4X516VjgGw*
 
-# Note
 
+# Note:
 The script currently only supports the Turkish language, various languages will be added soon or we can design new cheat menus for different games on Roblox and new hack features are also included in this. The given support and feedbacks will be updated accordingly.
 
 # HACK MENU FEATURES
