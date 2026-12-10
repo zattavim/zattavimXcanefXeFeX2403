@@ -59,9 +59,13 @@ The script currently only supports the Turkish language, various languages will 
 
 - [TOOL] evidence counting
 
+- [ADD] specific private patrol zones
+
 - [TELEPORT]
 
 - [NOCLIP]
+
+-[AND MORE IN THE GAME...]
 
 # Quesitons
 
