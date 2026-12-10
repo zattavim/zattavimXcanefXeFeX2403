@@ -8,8 +8,9 @@ Download the latest version of the Arceus X app ➜ *https://spdmteam.com/index?
 Open the app and enter Squid Game X
 Run the following script through the Arceus X app
 
-**script ➜** *loadstring(game:HttpGet(“https://raw.githubusercontent.com/zattavim/zattavimXcanefXeFeX2403/refs/heads/main/script.lua”))()*
-**how to execute?** ➜ *https://youtu.be/k5NzBFvsNAo?si=EASjmgBa-BDdTwcb*
+- **script ➜** *loadstring(game:HttpGet(“https://raw.githubusercontent.com/zattavim/zattavimXcanefXeFeX2403/refs/heads/main/script.lua”))()*
+
+- **how to execute?** ➜ *https://youtu.be/k5NzBFvsNAo?si=EASjmgBa-BDdTwcb*
 
 # Important Infos
 
