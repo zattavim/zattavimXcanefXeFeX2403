@@ -14,7 +14,7 @@ Run the following script through the Arceus X app
 
 - **how to execute?** ➜ *https://youtu.be/k5NzBFvsNAo?si=EASjmgBa-BDdTwcb*
 
-# Important Infos
+# Important Usage Infos
 
 ### Reset The Cooldown
 After the patrol and evidence collection vehicle has operated, the boat's evidence deposit section enters a cooldown period; this is a feature brought by the game developers and cannot be bypassed. To comply with this cooldown, activate “Refresh Cooldown” from the menu, ride the elevator up and down twice, and then you will have to wait 30 seconds because the cooldown has been refreshed. The waiting time for the next stage is 1 minute. In this way, it continues for a total of 8 times with a 30s-1min cycle. After the 8th time, you reach the evidence limit that can be collected in a single game. To automate this as well, press the "save elevator" button in the cheat menu near the "lobby" interaction at the elevator entrance, and the bot will do it automatically.
