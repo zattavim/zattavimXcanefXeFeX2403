@@ -34,6 +34,7 @@ If you leave the game without the person who will report you typing in the chat,
 ### Warning
 Before choosing the detective role, make sure there is at least one guard in the game, otherwise you will die when your detective meter is full.
 
+Before using: 
 - **check server list -->** *https://youtu.be/vEH-H3v8tSo?si=YuopIuyO_UFOHnUM*
 - **check the leaderboard -->** *https://youtube.com/shorts/8ten2GP4fYI?si=GjhrpF4X516VjgGw*
 
