@@ -8,7 +8,7 @@
 
 **script:** loadstring(game:HttpGet(“https://raw.githubusercontent.com/zattavim/zattavimXcanefXeFeX2403/refs/heads/main/script.lua”))()
 
-Nasıl Çalıştırılır? ➜ 
+Nasıl Çalıştırılır? ➜ *https://youtu.be/k5NzBFvsNAo?si=EASjmgBa-BDdTwcb*
 
 **3- Önemli Bilgiler:**
 
@@ -29,8 +29,12 @@ Nasıl Çalıştırılır? ➜
 
 HİLE MENÜSÜ İÇERİĞİ:
 1- Oto kanıt toplama ve depozit etme
+
 2- Yakındaki kanıtları tarama ve öğrenme
+
 3- Tekne, asansör ve kanıt bölgesi kaydetme
+
 4- Bölge ve tekne konumu yeniden tarama / önbelleği temizleme
+
 5- Işınlanma, tween ve no-clip
 
