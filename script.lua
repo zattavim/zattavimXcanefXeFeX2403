@@ -291,6 +291,9 @@ do
             "passenger", "driver", "drive", "steer", "pilot", "sit", "otur",
             "seat", "vehicleseat", "door", "kapı", "open door", "close door",
         },
+        BoatDebugLog = true,
+        BoatSeatSafeRadius = 4.2,
+        BoatPromptApproachMargin = 1.5,
     }
 
     for k, v in pairs(defaultConfig) do
@@ -412,6 +415,9 @@ do
     BoatMemory.VerifiedAt = 0
     BoatMemory.ManualLocked = false
     BoatMemory.LastDetectSource = nil
+    BoatMemory.DepositPromptPos = nil
+    BoatMemory.DepositPromptRelativeOffset = nil
+    BoatMemory.LastDebugTrace = nil
 
     genv.BoatMemory = BoatMemory
 
@@ -1202,6 +1208,29 @@ do
         end)
     end
 
+    function Helpers.RequestStreamAtSync(pos, timeoutSec)
+        if typeof(pos) ~= "Vector3" then return false end
+        local lp = getLocalPlayer()
+        if not lp or typeof(lp.RequestStreamAroundAsync) ~= "function" then
+            return false
+        end
+
+        local limit = math.clamp(tonumber(timeoutSec) or 1.2, 0.15, 3.0)
+        local done = false
+        task.spawn(function()
+            pcall(function()
+                lp:RequestStreamAroundAsync(pos, limit)
+            end)
+            done = true
+        end)
+
+        local deadline = os.clock() + limit
+        while not done and os.clock() < deadline do
+            task.wait(0.05)
+        end
+        return done
+    end
+
     function Helpers.IsInteractableClass(inst)
         return inst
             and (inst:IsA("ProximityPrompt") or inst:IsA("ClickDetector") or inst:IsA("TouchTransmitter"))
@@ -1238,7 +1267,7 @@ do
     -- ==========================================
     -- TEK BİRLEŞİK, TAKILMA KORUMALI HAREKET MOTORU
     -- ==========================================
-    function Helpers.MoveToCFrame(targetCF, customOffset, checkAliveFn)
+    function Helpers.MoveToCFrame(targetCF, customOffset, checkAliveFn, options)
         if not targetCF then return false end
         if checkAliveFn and not checkAliveFn() then return false end
 
@@ -1288,13 +1317,29 @@ do
         end
 
         local okMove, arrived = pcall(function()
+            local opt = (type(options) == "table") and options or nil
             local offset = customOffset or Config.OffsetDistance or Vector3.new(0, 1.2, 1.2)
             local goalPos = targetCF.Position + offset
-            local goalCF = Helpers.GetSafeLookCFrame(goalPos, targetCF.Position)
+            local keepRot = (opt ~= nil and opt.KeepTargetRotation == true) or (customOffset == Vector3.zero)
+            local goalCF
+            if keepRot then
+                goalCF = CFrame.new(goalPos) * (targetCF - targetCF.Position)
+            else
+                goalCF = Helpers.GetSafeLookCFrame(goalPos, targetCF.Position)
+            end
+            local skipCloseThresh = (opt ~= nil and tonumber(opt.SkipCloseThreshold)) or 2.2
+            local precisionSnap = (opt ~= nil and opt.PrecisionSnap == true)
+            local snapThreshold = precisionSnap and (tonumber(opt.SnapThreshold) or 1.2) or 4.5
+            local arrivalTol = precisionSnap and (tonumber(opt.ArrivalTolerance) or 3.5) or 9
+            local teleportTol = precisionSnap and arrivalTol or 8
             local dist = (rootPart.Position - goalPos).Magnitude
 
-            if dist < 2.2 then
-                rootPart.CFrame = Helpers.GetSafeLookCFrame(rootPart.Position, targetCF.Position)
+            if dist < skipCloseThresh then
+                if keepRot then
+                    rootPart.CFrame = CFrame.new(rootPart.Position) * (targetCF - targetCF.Position)
+                else
+                    rootPart.CFrame = Helpers.GetSafeLookCFrame(rootPart.Position, targetCF.Position)
+                end
                 rootPart.AssemblyLinearVelocity = Vector3.zero
                 return rootPart.Parent ~= nil
                     and humanoid.Parent ~= nil
@@ -1309,7 +1354,7 @@ do
                 return rootPart.Parent ~= nil
                     and humanoid.Parent ~= nil
                     and humanoid.Health > 0
-                    and (rootPart.Position - goalPos).Magnitude < 8
+                    and (rootPart.Position - goalPos).Magnitude < teleportTol
                     and ((not checkAliveFn) or checkAliveFn())
             end
 
@@ -1332,6 +1377,7 @@ do
             local startTime = os.clock()
             local lastProgressPos = rootPart.Position
             local lastProgressTime = startTime
+            local seatClearRefreshCount = 0
             local aborted = false
 
             while not completed and (os.clock() - startTime) < (duration + 1.5) do
@@ -1346,7 +1392,11 @@ do
                 end
 
                 if humanoid.Sit or humanoid.SeatPart then
-                    Helpers.ForceClearSeatState(humanoid, rootPart)
+                    if Helpers.ForceClearSeatState(humanoid, rootPart) and seatClearRefreshCount < 2 then
+                        seatClearRefreshCount += 1
+                        lastProgressPos = rootPart.Position
+                        lastProgressTime = os.clock()
+                    end
                 end
 
                 local now = os.clock()
@@ -1384,7 +1434,11 @@ do
             end
 
             local remaining = (rootPart.Position - goalPos).Magnitude
-            if remaining > 4.5 and remaining < 20 then
+            if remaining > snapThreshold and remaining < 20 then
+                if humanoid.Sit or humanoid.SeatPart then
+                    Helpers.ForceClearSeatState(humanoid, rootPart)
+                    task.wait(0.04)
+                end
                 rootPart.CFrame = goalCF
                 rootPart.AssemblyLinearVelocity = Vector3.zero
                 task.wait(0.08)
@@ -1393,7 +1447,7 @@ do
             return rootPart.Parent ~= nil
                 and humanoid.Parent ~= nil
                 and humanoid.Health > 0
-                and (rootPart.Position - goalPos).Magnitude < 9
+                and (rootPart.Position - goalPos).Magnitude < arrivalTol
         end)
 
         releaseMoveState()
@@ -2607,7 +2661,42 @@ do
         if p:IsA("Attachment") then
             p = p.Parent
         end
-        return (p and p:IsA("BasePart")) and p or nil
+        if not p then return nil end
+        if p:IsA("BasePart") then
+            return p
+        elseif p:IsA("Model") then
+            if p.PrimaryPart and p.PrimaryPart:IsA("BasePart") then
+                return p.PrimaryPart
+            end
+            return p:FindFirstChildWhichIsA("BasePart", true)
+        end
+        return nil
+    end
+
+    local function getPromptWorldPosition(inst)
+        if not inst or not inst.Parent then return nil end
+        local p = inst.Parent
+        if p:IsA("Attachment") then
+            local okPos, wp = pcall(function() return p.WorldPosition end)
+            if okPos and typeof(wp) == "Vector3" then
+                return wp
+            end
+            if p.Parent and p.Parent:IsA("BasePart") then
+                return p.Parent.Position
+            end
+        elseif p:IsA("BasePart") then
+            return p.Position
+        elseif p:IsA("Model") then
+            local okCF, mcf = pcall(Helpers.GetTargetCFrame, p)
+            if okCF and mcf then
+                return mcf.Position
+            end
+        end
+        local okFallback, cf = pcall(Helpers.GetTargetCFrame, inst)
+        if okFallback and cf then
+            return cf.Position
+        end
+        return nil
     end
 
     local function isInsideSeat(inst)
@@ -2668,41 +2757,42 @@ do
         local bestNamedBoat = nil
         local bestSeatBoat = nil
         local bestDeliveryBoat = nil
-        local firstGeneric = nil
+        local outermostGeneric = nil
         local depth = 0
 
-        while cur and cur ~= Workspace and depth < 10 do
+        while cur and cur ~= Workspace and depth < 12 do
             depth += 1
             if cur:IsA("Model") and not (Players and Players:GetPlayerFromCharacter(cur)) then
-                local lowName = string.lower(cur.Name)
-                if lowName == "boat" then
-                    return cur
-                end
-
-                local isMapOrStruct = isOversizedOrMapModel(cur)
-                if not isMapOrStruct then
+                if not isOversizedOrMapModel(cur) then
+                    local lowName = string.lower(cur.Name)
                     local nameKind = classifyBoatName(lowName)
                     local isSeatSubmodel = string.find(lowName, "seat", 1, true) ~= nil
+                    local hasSeatOrPrompt = (cur:FindFirstChildWhichIsA("VehicleSeat", true) ~= nil)
+                        or (BoatMemory.DepositPrompt ~= nil
+                            and BoatMemory.DepositPrompt.Parent ~= nil
+                            and BoatMemory.DepositPrompt:IsDescendantOf(cur))
 
                     if (nameKind == "exact" or nameKind == "boat") and not isSeatSubmodel then
-                        if not bestNamedBoat then
-                            bestNamedBoat = cur
-                        end
-                    elseif not bestSeatBoat and cur:FindFirstChildWhichIsA("VehicleSeat", true) then
+                        bestNamedBoat = cur
+                    end
+                    if hasSeatOrPrompt and not isSeatSubmodel then
                         bestSeatBoat = cur
-                    elseif nameKind == "delivery" and not isSeatSubmodel then
-                        if not bestDeliveryBoat then
-                            bestDeliveryBoat = cur
-                        end
-                    elseif allowGenericFallback and not firstGeneric and not isSeatSubmodel then
-                        firstGeneric = cur
+                    end
+                    if nameKind == "delivery" and not isSeatSubmodel then
+                        bestDeliveryBoat = cur
+                    end
+                    if allowGenericFallback and not isSeatSubmodel then
+                        outermostGeneric = cur
                     end
                 end
             end
             cur = cur.Parent
         end
 
-        return bestNamedBoat or bestSeatBoat or bestDeliveryBoat or (allowGenericFallback and firstGeneric or nil)
+        if bestSeatBoat and bestNamedBoat and bestNamedBoat:IsDescendantOf(bestSeatBoat) then
+            return bestSeatBoat
+        end
+        return bestNamedBoat or bestSeatBoat or bestDeliveryBoat or (allowGenericFallback and outermostGeneric or nil)
     end
 
     local function isInstanceOnKnownBoat(inst)
@@ -2715,20 +2805,35 @@ do
     end
 
     local function isStrictDepositEvidencePrompt(inst, requireEnabled)
-        if not inst or not inst.Parent then return false, 0 end
+        if not inst or not inst.Parent or not inst:IsDescendantOf(Workspace) then return false, 0 end
         if not (inst:IsA("ProximityPrompt") or inst:IsA("ClickDetector")) then return false, 0 end
         if requireEnabled then
             if inst:IsA("ProximityPrompt") and not inst.Enabled then return false, 0 end
             if inst:IsA("ClickDetector") and inst.MaxActivationDistance <= 0 then return false, 0 end
         end
-        if isBlockedBoatPrompt(inst) then return false, 0 end
 
         local txt = promptText(inst)
-        local pName = inst.Parent and string.lower(inst.Parent.Name) or ""
-        local combined = txt .. " " .. pName
+        if hasKeyword(txt, EXACT_DEPOSIT_KEYWORDS, false) then
+            return true, 250
+        end
+
+        local directParent = inst.Parent
+        if directParent:IsA("Seat") or directParent:IsA("VehicleSeat") then
+            return false, 0
+        end
+        if directParent:IsA("Attachment") and directParent.Parent
+            and (directParent.Parent:IsA("Seat") or directParent.Parent:IsA("VehicleSeat")) then
+            return false, 0
+        end
+        if isBlockedBoatPrompt(inst) then return false, 0 end
+
+        local pName = string.lower(directParent.Name or "")
+        local anchorPart = resolvePromptAnchorPart(inst)
+        local anchorName = (anchorPart and anchorPart ~= directParent) and string.lower(anchorPart.Name or "") or ""
+        local combined = txt .. " " .. pName .. (anchorName ~= "" and (" " .. anchorName) or "")
 
         if hasKeyword(combined, EXACT_DEPOSIT_KEYWORDS, false) then
-            return true, 200
+            return true, 250
         end
         if hasKeyword(combined, STRICT_DEPOSIT_KEYWORDS, false) then
             return true, 120
@@ -2742,11 +2847,14 @@ do
     function Core.Boat.IsDepositPrompt(prompt, strict)
         if not prompt or not prompt.Parent then return false end
         if not (prompt:IsA("ProximityPrompt") or prompt:IsA("ClickDetector")) then return false end
+        local okDeposit = isStrictDepositEvidencePrompt(prompt, false)
+        if okDeposit then
+            return true
+        end
         if not strict and isBlockedBoatPrompt(prompt) and isInstanceOnKnownBoat(prompt) then
             return true
         end
-        local okDeposit = isStrictDepositEvidencePrompt(prompt, false)
-        return okDeposit == true
+        return false
     end
 
     local function pickBoatReferencePart(model, fallbackPart)
@@ -2764,9 +2872,220 @@ do
         return (fallbackPart and fallbackPart:IsA("BasePart")) and fallbackPart or nil
     end
 
+    local function buildExcludeCharactersList()
+        local list = {}
+        if Players then
+            for _, plr in ipairs(Players:GetPlayers()) do
+                if plr and plr.Character then
+                    table.insert(list, plr.Character)
+                end
+            end
+        end
+        local lp = getLocalPlayer()
+        if lp and lp.Character and not table.find(list, lp.Character) then
+            table.insert(list, lp.Character)
+        end
+        return list
+    end
+
+    local function getDeckFloorY(x, z, refY, boatModel)
+        local rp = RaycastParams.new()
+        rp.FilterType = Enum.RaycastFilterType.Exclude
+        rp.FilterDescendantsInstances = buildExcludeCharactersList()
+        rp.IgnoreWater = true
+        pcall(function() rp.RespectCanCollide = true end)
+
+        local hit = Workspace:Raycast(Vector3.new(x, refY + 6.0, z), Vector3.new(0, -16, 0), rp)
+        if hit and hit.Instance and hit.Position.Y > (refY + 3.5) then
+            local lowHit = Workspace:Raycast(Vector3.new(x, refY + 2.2, z), Vector3.new(0, -12, 0), rp)
+            if lowHit and lowHit.Instance then
+                hit = lowHit
+            end
+        end
+
+        if hit and hit.Instance and hit.Instance ~= Workspace.Terrain then
+            local hitOnBoat = (boatModel ~= nil and boatModel:IsDescendantOf(Workspace) and hit.Instance:IsDescendantOf(boatModel))
+                or (findBoatModelFromPart(hit.Instance, false) ~= nil)
+            return hit.Position.Y + 3.0, hitOnBoat
+        end
+        return refY, false
+    end
+
+    local function collectBoatSeats(model, boatPos)
+        local seats = {}
+        local seen = {}
+
+        local function pushSeat(s)
+            if s and s.Parent and (s:IsA("Seat") or s:IsA("VehicleSeat")) and not seen[s] then
+                seen[s] = true
+                table.insert(seats, s)
+            end
+        end
+
+        if model and model:IsDescendantOf(Workspace) then
+            for _, desc in ipairs(model:GetDescendants()) do
+                if desc:IsA("Seat") or desc:IsA("VehicleSeat") then
+                    pushSeat(desc)
+                end
+            end
+        end
+
+        local center = boatPos
+        if not center and model and model:IsDescendantOf(Workspace) then
+            local mcf = Helpers.GetTargetCFrame(model)
+            center = mcf and mcf.Position or nil
+        end
+        if center then
+            for _, part in ipairs(Helpers.GetNearbyPartsSafe(center, 22)) do
+                if part and part.Parent and (part:IsA("Seat") or part:IsA("VehicleSeat")) then
+                    pushSeat(part)
+                end
+            end
+        end
+
+        return seats
+    end
+
+    local function getMinSeatDistance(pos, seats)
+        if not pos or type(seats) ~= "table" or #seats == 0 then
+            return math.huge, nil
+        end
+        local minDist = math.huge
+        local nearestSeat = nil
+        for _, seat in ipairs(seats) do
+            if seat and seat.Parent then
+                local d = (pos - seat.Position).Magnitude
+                if d < minDist then
+                    minDist = d
+                    nearestSeat = seat
+                end
+            end
+        end
+        return minDist, nearestSeat
+    end
+
+    local function getBoatRearDirection(model, refPart)
+        if model and model:IsDescendantOf(Workspace) then
+            local vs = model:FindFirstChildWhichIsA("VehicleSeat", true)
+            if vs then
+                return -flatDir(vs.CFrame.LookVector)
+            end
+            if model.PrimaryPart then
+                return -flatDir(model.PrimaryPart.CFrame.LookVector)
+            end
+        end
+        if refPart and refPart:IsDescendantOf(Workspace) then
+            return -flatDir(refPart.CFrame.LookVector)
+        end
+        return Vector3.new(0, 0, -1)
+    end
+
+    local function computeSafeStandingCFrameForPrompt(prompt, boatModel, boatSeats, boatRearDir)
+        local promptPos = getPromptWorldPosition(prompt)
+        if not promptPos then return nil, nil end
+
+        local origMaxDist = 8
+        if prompt:IsA("ProximityPrompt") or prompt:IsA("ClickDetector") then
+            origMaxDist = math.max(tonumber(prompt.MaxActivationDistance) or 8, 4)
+        end
+
+        local seatSafeRadius = tonumber(Config.BoatSeatSafeRadius) or 4.2
+        local margin = tonumber(Config.BoatPromptApproachMargin) or 1.5
+        local maxAllowedDist = math.clamp(origMaxDist - margin, 2.2, math.min(origMaxDist * 0.85, 7.5))
+        local seats = boatSeats or collectBoatSeats(boatModel, promptPos)
+
+        local rearDir = flatDir(boatRearDir or getBoatRearDirection(boatModel, BoatMemory.RefPart))
+        local rightDir = Vector3.new(-rearDir.Z, 0, rearDir.X)
+        local _, nearSeatAtPrompt = getMinSeatDistance(promptPos, seats)
+        local awaySeatDir = nearSeatAtPrompt and flatDir(promptPos - nearSeatAtPrompt.Position, rearDir) or rearDir
+
+        local dirs = {
+            rearDir,
+            awaySeatDir,
+            rightDir,
+            -rightDir,
+            flatDir(rearDir + rightDir),
+            flatDir(rearDir - rightDir),
+            -rearDir,
+            flatDir(-rearDir + rightDir),
+            flatDir(-rearDir - rightDir),
+        }
+
+        local bestPos = nil
+        local bestScore = -math.huge
+        local bestPromptDist = math.huge
+        local bestMinSeatDist = 0
+        local bestOnBoat = false
+
+        local function evaluateCandidate(cx, cz)
+            local deckY, onBoat = getDeckFloorY(cx, cz, promptPos.Y, boatModel)
+            local candPos = Vector3.new(cx, deckY, cz)
+            local pDist = (candPos - promptPos).Magnitude
+            local sDist = select(1, getMinSeatDistance(candPos, seats))
+
+            local score = 0
+            if pDist <= maxAllowedDist then
+                score += 120
+            elseif pDist <= origMaxDist then
+                score += 40
+            else
+                score -= 200
+            end
+
+            if sDist >= seatSafeRadius then
+                score += 100
+            else
+                score -= (150 - (sDist * 20))
+            end
+
+            if onBoat then
+                score += 80
+            end
+
+            score -= (pDist * 6)
+            score += math.min(sDist, 10) * 3
+
+            local dy = math.abs(candPos.Y - promptPos.Y)
+            if dy > 4.5 then
+                score -= (dy - 4.5) * 15
+            end
+
+            if score > bestScore then
+                bestScore = score
+                bestPos = candPos
+                bestPromptDist = pDist
+                bestMinSeatDist = sDist
+                bestOnBoat = onBoat
+            end
+        end
+
+        evaluateCandidate(promptPos.X, promptPos.Z)
+        for _, ringDist in ipairs({ 1.5, 2.5, 3.5, 4.5 }) do
+            for _, dir in ipairs(dirs) do
+                evaluateCandidate(promptPos.X + (dir.X * ringDist), promptPos.Z + (dir.Z * ringDist))
+            end
+        end
+
+        if not bestPos then return nil, nil end
+
+        local standCF = Helpers.GetSafeLookCFrame(bestPos, promptPos)
+        local meta = {
+            PromptPos = promptPos,
+            PromptDist = bestPromptDist,
+            MinSeatDist = bestMinSeatDist,
+            MaxAllowedDist = maxAllowedDist,
+            OrigMaxDist = origMaxDist,
+            OnBoat = bestOnBoat,
+        }
+        return standCF, meta
+    end
+
     local function getStandingCFrameOnPad(padPart, boatModel)
         if not padPart or not padPart:IsDescendantOf(Workspace) then return nil end
-        local topWorldPos = (padPart.CFrame * CFrame.new(0, (padPart.Size.Y * 0.5) + 3.0, 0)).Position
+        local rawTopPos = padPart.Position + Vector3.new(0, (padPart.Size.Y * 0.5) + 3.0, 0)
+        local deckY, onBoat = getDeckFloorY(rawTopPos.X, rawTopPos.Z, padPart.Position.Y, boatModel)
+        local finalY = (onBoat and math.abs(deckY - rawTopPos.Y) <= 5.0) and deckY or rawTopPos.Y
+        local topWorldPos = Vector3.new(rawTopPos.X, finalY, rawTopPos.Z)
         if boatModel and boatModel:IsDescendantOf(Workspace) then
             local refCF = Helpers.GetTargetCFrame(boatModel)
             if refCF then
@@ -2786,13 +3105,18 @@ do
         if boatModel and boatModel:IsDescendantOf(Workspace) and part:IsDescendantOf(boatModel) then
             return true
         end
-        if boatPos then
-            return (part.Position - boatPos).Magnitude <= 65
-        end
         local lowName = string.lower(part.Name)
-        return string.find(lowName, "boat", 1, true) ~= nil
+        local hasBoatOrDepositName = string.find(lowName, "boat", 1, true) ~= nil
             or string.find(lowName, "tekne", 1, true) ~= nil
             or string.find(lowName, "detective", 1, true) ~= nil
+            or hasKeyword(lowName, STRICT_DEPOSIT_KEYWORDS, false)
+        if not hasBoatOrDepositName then
+            return false
+        end
+        if boatPos then
+            return (part.Position - boatPos).Magnitude <= 16
+        end
+        return true
     end
 
     local function findBoatSpawnPart(boatModel, allowWorkspaceFallback)
@@ -2821,12 +3145,8 @@ do
 
             if inBoat then
                 score += 240
-            elseif boatPos then
-                if dist <= 35 then
-                    score += 45
-                elseif dist <= 65 then
-                    score += 20
-                end
+            elseif boatPos and dist <= 16 then
+                score += 45
             end
 
             if part:IsA("SpawnLocation") then
@@ -2846,7 +3166,6 @@ do
                 score += inBoat and 25 or 15
             end
 
-            -- Tekne dışındaki spawn'lar her zaman tekne içi Deposit/Spawn parçalarının altında kalsın
             if not inBoat then
                 score = math.min(score, 240)
             end
@@ -2878,7 +3197,7 @@ do
         end
 
         if boatPos then
-            for _, part in ipairs(Helpers.GetNearbyPartsSafe(boatPos, 40)) do
+            for _, part in ipairs(Helpers.GetNearbyPartsSafe(boatPos, 16)) do
                 if part and part.Parent and part:IsA("SpawnLocation") then
                     evaluateSpawnCandidate(part, 150)
                 end
@@ -2898,9 +3217,11 @@ do
                     local desc = descendants[i]
                     if desc and desc.Parent and desc:IsA("SpawnLocation") then
                         local dist = boatPos and (desc.Position - boatPos).Magnitude or math.huge
-                        local teamMatch = lp and (not desc.Neutral) and (lp.TeamColor == desc.TeamColor)
-                        local nameMatch = hasKeyword(desc.Name, BOAT_KEYWORDS, false) or string.find(string.lower(desc.Name), "detective", 1, true)
-                        if (boatPos and dist <= 55) or (not boatPos and (nameMatch or teamMatch)) then
+                        local lowName = string.lower(desc.Name)
+                        local nameMatch = hasKeyword(lowName, BOAT_KEYWORDS, false)
+                            or string.find(lowName, "detective", 1, true) ~= nil
+                            or hasKeyword(lowName, STRICT_DEPOSIT_KEYWORDS, false)
+                        if nameMatch and ((not boatPos) or dist <= 16) then
                             evaluateSpawnCandidate(desc, 120)
                         end
                     end
@@ -2933,53 +3254,53 @@ do
         local lp = getLocalPlayer()
         if lp and lp.Character ~= character then return end
 
+        local humanoid = character:FindFirstChildOfClass("Humanoid")
+        if humanoid and (humanoid.Sit or humanoid.SeatPart) then return end
+
         local spawnCF = rootPart.CFrame
-        local boatModel = (BoatMemory.BoatModel and BoatMemory.BoatModel:IsDescendantOf(Workspace))
-            and BoatMemory.BoatModel
-            or nil
 
         local rp = RaycastParams.new()
         rp.FilterType = Enum.RaycastFilterType.Exclude
-        rp.FilterDescendantsInstances = { character }
+        rp.FilterDescendantsInstances = buildExcludeCharactersList()
         rp.IgnoreWater = true
         pcall(function() rp.RespectCanCollide = true end)
 
         local hit = Workspace:Raycast(spawnCF.Position + Vector3.new(0, 1, 0), Vector3.new(0, -14, 0), rp)
-        local hitModel = hit and hit.Instance and findBoatModelFromPart(hit.Instance, false) or nil
-        local isOnBoat = false
+        if not hit or not hit.Instance or hit.Instance == Workspace.Terrain then return end
 
-        if hitModel then
-            boatModel = hitModel
-            isOnBoat = true
-        elseif boatModel then
-            local bcf = Helpers.GetTargetCFrame(boatModel)
-            if bcf and (bcf.Position - spawnCF.Position).Magnitude <= 42 then
-                isOnBoat = true
+        local hitModel = findBoatModelFromPart(hit.Instance, false)
+        if not hitModel and BoatMemory.BoatModel and BoatMemory.BoatModel:IsDescendantOf(Workspace) then
+            if hit.Instance:IsDescendantOf(BoatMemory.BoatModel) then
+                hitModel = BoatMemory.BoatModel
             end
         end
+        if not hitModel then return end
 
-        if isOnBoat then
-            BoatMemory.CapturedSpawnCF = spawnCF
-            if BoatMemory.ManualLocked then
-                if BoatMemory.RefPart and BoatMemory.RefPart:IsDescendantOf(Workspace) then
-                    BoatMemory.CapturedSpawnOffset = BoatMemory.RefPart.CFrame:ToObjectSpace(spawnCF)
-                end
-                return
+        local seats = collectBoatSeats(hitModel, spawnCF.Position)
+        local minSeatDist = select(1, getMinSeatDistance(spawnCF.Position, seats))
+        if minSeatDist < 3.8 then return end
+
+        BoatMemory.CapturedSpawnCF = spawnCF
+        if BoatMemory.ManualLocked then
+            if BoatMemory.RefPart and BoatMemory.RefPart:IsDescendantOf(Workspace) then
+                BoatMemory.CapturedSpawnOffset = BoatMemory.RefPart.CFrame:ToObjectSpace(spawnCF)
             end
-            if boatModel and boatModel:IsDescendantOf(Workspace) then
-                BoatMemory.BoatModel = boatModel
-                local existingRef = BoatMemory.RefPart
-                local ref = (existingRef and existingRef:IsDescendantOf(Workspace) and existingRef:IsDescendantOf(boatModel))
-                    and existingRef
-                    or pickBoatReferencePart(boatModel, hit and hit.Instance or nil)
-                if ref and ref:IsDescendantOf(Workspace) then
-                    BoatMemory.RefPart = ref
-                    BoatMemory.DepositPart = ref
-                    BoatMemory.CapturedSpawnOffset = ref.CFrame:ToObjectSpace(spawnCF)
-                end
-            end
-            Helpers.SafeUIBoat("Boat (Spawn Yakalandı)")
+            return
         end
+
+        if hitModel:IsDescendantOf(Workspace) then
+            BoatMemory.BoatModel = hitModel
+            local existingRef = BoatMemory.RefPart
+            local ref = (existingRef and existingRef:IsDescendantOf(Workspace) and existingRef:IsDescendantOf(hitModel))
+                and existingRef
+                or pickBoatReferencePart(hitModel, hit.Instance)
+            if ref and ref:IsDescendantOf(Workspace) then
+                BoatMemory.RefPart = ref
+                BoatMemory.DepositPart = ref
+                BoatMemory.CapturedSpawnOffset = ref.CFrame:ToObjectSpace(spawnCF)
+            end
+        end
+        Helpers.SafeUIBoat("Boat (Spawn Yakalandı)")
     end
 
     do
@@ -2994,37 +3315,84 @@ do
         end
     end
 
+    local function findDepositEvidencePrompt(searchCenter, radius, requireEnabled)
+        local bestInst = nil
+        local bestScore = -1
+        local bestDist = math.huge
+        local seen = {}
+
+        local function consider(inst)
+            if not inst or seen[inst] or not inst.Parent then return end
+            seen[inst] = true
+            local okDep, score = isStrictDepositEvidencePrompt(inst, requireEnabled == true)
+            if not okDep then return end
+
+            local pos = getPromptWorldPosition(inst)
+            if not pos then return end
+            local dist = searchCenter and (pos - searchCenter).Magnitude or 0
+            if searchCenter and radius and dist > radius then return end
+
+            if score > bestScore or (score == bestScore and dist < bestDist) then
+                bestScore = score
+                bestDist = dist
+                bestInst = inst
+            end
+        end
+
+        -- (1) BoatMemory.DepositPrompt
+        if BoatMemory.DepositPrompt and BoatMemory.DepositPrompt:IsDescendantOf(Workspace) then
+            consider(BoatMemory.DepositPrompt)
+        end
+
+        -- (2) BoatMemory.BoatModel:GetDescendants()
+        if BoatMemory.BoatModel and BoatMemory.BoatModel:IsDescendantOf(Workspace) then
+            for _, desc in ipairs(BoatMemory.BoatModel:GetDescendants()) do
+                if desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector") then
+                    consider(desc)
+                end
+            end
+        end
+
+        -- (3) Core.AI.EnsureInteractiveRegistry + State.AI.InteractiveRegistry
+        if Core.AI and typeof(Core.AI.EnsureInteractiveRegistry) == "function" then
+            pcall(Core.AI.EnsureInteractiveRegistry)
+        end
+        if State.AI and type(State.AI.InteractiveRegistry) == "table" then
+            for inst in pairs(State.AI.InteractiveRegistry) do
+                if inst and inst.Parent and (inst:IsA("ProximityPrompt") or inst:IsA("ClickDetector")) then
+                    consider(inst)
+                end
+            end
+        end
+
+        -- (4) Helpers.GetNearbyPartsSafe
+        if searchCenter then
+            for _, part in ipairs(Helpers.GetNearbyPartsSafe(searchCenter, radius or 30)) do
+                if part and part.Parent and not Helpers.IsPlayerCharacterDescendant(part) then
+                    Helpers.CollectPartInteractives(part, function(child)
+                        if child:IsA("ProximityPrompt") or child:IsA("ClickDetector") then
+                            consider(child)
+                        end
+                    end)
+                end
+            end
+        end
+
+        return bestInst, bestDist, bestScore
+    end
+
     local function getBoatDepositTargetCandidates(model, refPart, prefoundSpawnPart, spawnAlreadyChecked)
         local candidates = {}
         local boatCF = model and model:IsDescendantOf(Workspace) and Helpers.GetTargetCFrame(model) or nil
         local boatPos = boatCF and boatCF.Position or (refPart and refPart:IsDescendantOf(Workspace) and refPart.Position or nil)
+        local seatSafeRadius = tonumber(Config.BoatSeatSafeRadius) or 4.2
 
-        local boatSeats = {}
-        local boatRearDir = nil
-        if model and model:IsDescendantOf(Workspace) then
-            for _, desc in ipairs(model:GetDescendants()) do
-                if desc:IsA("Seat") or desc:IsA("VehicleSeat") then
-                    table.insert(boatSeats, desc)
-                end
-            end
-            local vsForDir = model:FindFirstChildWhichIsA("VehicleSeat", true)
-            if vsForDir then
-                boatRearDir = -flatDir(vsForDir.CFrame.LookVector)
-            elseif model.PrimaryPart then
-                boatRearDir = -flatDir(model.PrimaryPart.CFrame.LookVector)
-            end
-        end
-        if not boatRearDir and refPart and refPart:IsDescendantOf(Workspace) then
-            boatRearDir = -flatDir(refPart.CFrame.LookVector)
-        end
+        local boatSeats = collectBoatSeats(model, boatPos)
+        local boatRearDir = getBoatRearDirection(model, refPart)
 
         local function isClearOfSeats(pos)
-            for _, seat in ipairs(boatSeats) do
-                if seat and seat.Parent and (pos - seat.Position).Magnitude < 3.5 then
-                    return false, seat
-                end
-            end
-            return true, nil
+            local minDist, nearSeat = getMinSeatDistance(pos, boatSeats)
+            return minDist >= seatSafeRadius, nearSeat
         end
 
         local function adjustAwayFromSeats(cf)
@@ -3033,21 +3401,36 @@ do
             if clear then return cf end
 
             local shiftDir = boatRearDir or flatDir(cf.Position - nearSeat.Position)
-            for _, step in ipairs({ 3.8, 5.2, 6.8 }) do
-                local shiftedPos = cf.Position + (shiftDir * step)
-                if isClearOfSeats(shiftedPos) then
-                    return CFrame.new(shiftedPos) * (cf - cf.Position)
+            local rightDir = Vector3.new(-shiftDir.Z, 0, shiftDir.X)
+            local awayDir = flatDir(cf.Position - nearSeat.Position, shiftDir)
+            local altDirs = {
+                shiftDir,
+                awayDir,
+                rightDir,
+                -rightDir,
+                flatDir(shiftDir + rightDir),
+                flatDir(shiftDir - rightDir),
+            }
+            local steps = { seatSafeRadius + 0.3, seatSafeRadius + 1.5, seatSafeRadius + 2.8 }
+
+            local fallbackCF = nil
+            for _, dir in ipairs(altDirs) do
+                for _, step in ipairs(steps) do
+                    local rawPos = nearSeat.Position + (dir * step)
+                    local deckY, onBoat = getDeckFloorY(rawPos.X, rawPos.Z, cf.Position.Y, model)
+                    local candPos = Vector3.new(rawPos.X, deckY, rawPos.Z)
+                    if isClearOfSeats(candPos) then
+                        local candCF = CFrame.new(candPos) * (cf - cf.Position)
+                        if onBoat then
+                            return candCF
+                        elseif not fallbackCF then
+                            fallbackCF = candCF
+                        end
+                    end
                 end
             end
 
-            local awayDir = flatDir(cf.Position - nearSeat.Position, shiftDir)
-            local awayFlat = nearSeat.Position + (awayDir * 3.8)
-            local awayPos = Vector3.new(awayFlat.X, cf.Position.Y, awayFlat.Z)
-            if isClearOfSeats(awayPos) then
-                return CFrame.new(awayPos) * (cf - cf.Position)
-            end
-
-            return nil
+            return fallbackCF
         end
 
         local function pushUnique(cf, label)
@@ -3062,6 +3445,7 @@ do
             table.insert(candidates, { CF = cf, Label = label })
         end
 
+        -- 1. ManualLocked
         if BoatMemory.ManualLocked then
             if refPart and refPart:IsDescendantOf(Workspace) and BoatMemory.RelativeOffset then
                 pushUnique(refPart.CFrame:ToWorldSpace(BoatMemory.RelativeOffset), "ManuelKilit")
@@ -3070,6 +3454,32 @@ do
             end
         end
 
+        -- 2. Canlı DepositPrompt (computeSafeStandingCFrameForPrompt)
+        local livePrompt = nil
+        if BoatMemory.DepositPrompt and isStrictDepositEvidencePrompt(BoatMemory.DepositPrompt, false) then
+            livePrompt = BoatMemory.DepositPrompt
+        elseif boatPos then
+            livePrompt = findDepositEvidencePrompt(boatPos, 35, false)
+        end
+        if livePrompt then
+            local promptStandCF, promptMeta = computeSafeStandingCFrameForPrompt(livePrompt, model, boatSeats, boatRearDir)
+            if promptStandCF then
+                BoatMemory.DepositPrompt = livePrompt
+                BoatMemory.DepositPromptPos = promptMeta and promptMeta.PromptPos or getPromptWorldPosition(livePrompt)
+                if refPart and refPart:IsDescendantOf(Workspace)
+                    and promptMeta and promptMeta.MinSeatDist >= seatSafeRadius then
+                    BoatMemory.DepositPromptRelativeOffset = refPart.CFrame:ToObjectSpace(promptStandCF)
+                end
+                pushUnique(promptStandCF, "CanlıPrompt")
+            end
+        end
+
+        -- 3. BoatMemory.DepositPromptRelativeOffset
+        if refPart and refPart:IsDescendantOf(Workspace) and BoatMemory.DepositPromptRelativeOffset then
+            pushUnique(refPart.CFrame:ToWorldSpace(BoatMemory.DepositPromptRelativeOffset), "PromptOfset")
+        end
+
+        -- 4. Tekne içi SpawnPart / SpawnRelativeOffset (koltuk korumalı)
         local spawnPart = prefoundSpawnPart
         if not spawnAlreadyChecked then
             spawnPart = findBoatSpawnPart(model, false)
@@ -3080,6 +3490,12 @@ do
             pushUnique(refPart.CFrame:ToWorldSpace(BoatMemory.SpawnRelativeOffset), "SpawnOfset")
         end
 
+        -- 5. LearnedSternOffset
+        if refPart and refPart:IsDescendantOf(Workspace) and BoatMemory.LearnedSternOffset then
+            pushUnique(refPart.CFrame:ToWorldSpace(BoatMemory.LearnedSternOffset), "ÖğrenilenKıç")
+        end
+
+        -- 6. CapturedSpawnOffset / CapturedSpawnCF
         if refPart and refPart:IsDescendantOf(Workspace) and BoatMemory.CapturedSpawnOffset then
             pushUnique(refPart.CFrame:ToWorldSpace(BoatMemory.CapturedSpawnOffset), "RespawnOfset")
         elseif BoatMemory.CapturedSpawnCF then
@@ -3088,14 +3504,12 @@ do
             end
         end
 
-        if refPart and refPart:IsDescendantOf(Workspace) and BoatMemory.LearnedSternOffset then
-            pushUnique(refPart.CFrame:ToWorldSpace(BoatMemory.LearnedSternOffset), "ÖğrenilenKıç")
-        end
-
+        -- 7. DepositTouchPart
         if BoatMemory.DepositTouchPart and BoatMemory.DepositTouchPart:IsDescendantOf(Workspace) then
             pushUnique(getStandingCFrameOnPad(BoatMemory.DepositTouchPart, model), "TouchTeslim")
         end
 
+        -- 8. Güverte raycast'lı kıç adayları (Kıçİç1/2/3, koltuksuz)
         if model and model:IsDescendantOf(Workspace) then
             local okBB, bbCF, bbSize = pcall(function() return model:GetBoundingBox() end)
             local vs = model:FindFirstChildWhichIsA("VehicleSeat", true)
@@ -3110,27 +3524,35 @@ do
                     + math.abs(bbCF.UpVector:Dot(fwd)) * (bbSize.Y * 0.5)
                     + math.abs(bbCF.LookVector:Dot(fwd)) * (bbSize.Z * 0.5)
 
-                local deckY = vs and (vs.Position.Y + 1.8)
+                local refDeckY = vs and (vs.Position.Y + 1.8)
                     or (refPart and (refPart.Position.Y + 2.0))
                     or (bbCF.Position.Y + math.min(bbSize.Y * 0.18, 2.2))
 
-                local centerFlat = Vector3.new(bbCF.Position.X, deckY, bbCF.Position.Z)
+                local centerFlat = Vector3.new(bbCF.Position.X, refDeckY, bbCF.Position.Z)
                 local rearDir = -fwd
 
-                local dSafe1 = math.max(halfLen - 5.2, 1.5)
-                local dSafe2 = math.max(halfLen - 3.6, 2.0)
-                local dSafe3 = math.max(halfLen - 2.2, 2.4)
+                local sternSpecs = {
+                    { Dist = math.max(halfLen - 5.2, 1.5), Label = "Kıçİç1" },
+                    { Dist = math.max(halfLen - 3.6, 2.0), Label = "Kıçİç2" },
+                    { Dist = math.max(halfLen - 2.2, 2.4), Label = "Kıçİç3" },
+                }
 
-                pushUnique(Helpers.GetSafeLookCFrame(centerFlat + (rearDir * dSafe1), centerFlat), "Kıçİç1")
-                pushUnique(Helpers.GetSafeLookCFrame(centerFlat + (rearDir * dSafe2), centerFlat), "Kıçİç2")
-                pushUnique(Helpers.GetSafeLookCFrame(centerFlat + (rearDir * dSafe3), centerFlat), "Kıçİç3")
+                for _, spec in ipairs(sternSpecs) do
+                    local rawPos = centerFlat + (rearDir * spec.Dist)
+                    local deckY = getDeckFloorY(rawPos.X, rawPos.Z, refDeckY, model)
+                    local sternPos = Vector3.new(rawPos.X, deckY, rawPos.Z)
+                    pushUnique(Helpers.GetSafeLookCFrame(sternPos, centerFlat), spec.Label)
+                end
             end
         end
 
+        -- 9. RefKıç fallback
         if #candidates == 0 then
             if refPart and refPart:IsDescendantOf(Workspace) then
                 local rearDir = -flatDir(refPart.CFrame.LookVector)
-                pushUnique(CFrame.new(refPart.Position + (rearDir * 5.0) + Vector3.new(0, 2.2, 0)), "RefKıç")
+                local rawPos = refPart.Position + (rearDir * 5.0) + Vector3.new(0, 2.2, 0)
+                local deckY = getDeckFloorY(rawPos.X, rawPos.Z, refPart.Position.Y + 2.0, model)
+                pushUnique(Helpers.GetSafeLookCFrame(Vector3.new(rawPos.X, deckY, rawPos.Z), refPart.Position), "RefKıç")
             elseif BoatMemory.DepositCFrame then
                 pushUnique(BoatMemory.DepositCFrame, "Hafıza")
             end
@@ -3250,36 +3672,21 @@ do
             and BoatMemory.RefPart
             or ((BoatMemory.DepositPart and BoatMemory.DepositPart:IsDescendantOf(Workspace)) and BoatMemory.DepositPart or nil)
 
-        if BoatMemory.ManualLocked then
-            if refPart and BoatMemory.RelativeOffset then
-                local mcf = refPart.CFrame:ToWorldSpace(BoatMemory.RelativeOffset)
-                BoatMemory.DepositCFrame = mcf
-                return mcf
-            elseif BoatMemory.DepositCFrame then
-                return BoatMemory.DepositCFrame
-            end
-        end
-
         local spawnPart = findBoatSpawnPart(BoatMemory.BoatModel, allowWorkspaceFallback == true)
-        if spawnPart and spawnPart:IsDescendantOf(Workspace) then
-            local scf = getStandingCFrameOnPad(spawnPart, BoatMemory.BoatModel)
-            if scf then
-                BoatMemory.DepositCFrame = scf
-                return scf
-            end
-        end
-
         local candidates = getBoatDepositTargetCandidates(BoatMemory.BoatModel, refPart, spawnPart, true)
         if #candidates > 0 then
             BoatMemory.DepositCFrame = candidates[1].CF
-            return candidates[1].CF
+            return candidates[1].CF, candidates[1].Label
         end
 
-        return BoatMemory.ManualLocked and BoatMemory.DepositCFrame or nil
+        if BoatMemory.ManualLocked and BoatMemory.DepositCFrame then
+            return BoatMemory.DepositCFrame, "ManuelKonum"
+        end
+        return nil, nil
     end
 
     function Core.Boat.VerifyBoat(forceRescan)
-        if BoatMemory.DepositPrompt and (not BoatMemory.DepositPrompt:IsDescendantOf(Workspace) or isBlockedBoatPrompt(BoatMemory.DepositPrompt)) then
+        if BoatMemory.DepositPrompt and not isStrictDepositEvidencePrompt(BoatMemory.DepositPrompt, false) then
             BoatMemory.DepositPrompt = nil
         end
         if BoatMemory.DepositTouchPart and not BoatMemory.DepositTouchPart:IsDescendantOf(Workspace) then
@@ -3301,10 +3708,10 @@ do
             end
         end
 
-        local liveCF = Core.Boat.GetLiveDepositCFrame(false)
+        local liveCF, liveLabel = Core.Boat.GetLiveDepositCFrame(false)
         if (not liveCF) or forceRescan then
             Core.Boat.ScanBoat(true)
-            liveCF = Core.Boat.GetLiveDepositCFrame(forceRescan == true)
+            liveCF, liveLabel = Core.Boat.GetLiveDepositCFrame(forceRescan == true)
         end
 
         if not liveCF then
@@ -3332,10 +3739,10 @@ do
         local tag
         if BoatMemory.ManualLocked then
             tag = "Kıç Kilitli"
-        elseif hasSpawn then
-            tag = "Boat (Spawn Kilitli)"
         elseif hasInteract then
             tag = "Boat+Deposit"
+        elseif hasSpawn then
+            tag = "Boat (Spawn Kilitli)"
         else
             tag = "Boat Hazır"
         end
@@ -3349,6 +3756,7 @@ do
         return true, {
             Valid = true,
             CFrame = liveCF,
+            TargetLabel = liveLabel,
             Distance = dist,
             HasSpawn = hasSpawn,
             HasInteract = hasInteract,
@@ -3468,7 +3876,6 @@ do
                             if score > bestScore or (score == bestScore and dist < bestDist) then
                                 bestScore = score
                                 bestDist = dist
-                                bestPrompt = nil
                                 bestModel = obj
                                 bestRef = ref
                             end
@@ -3490,7 +3897,6 @@ do
                     if score > bestScore or (score == bestScore and dist < bestDist) then
                         bestScore = score
                         bestDist = dist
-                        bestPrompt = nil
                         bestModel = model
                         bestRef = obj
                     end
@@ -3615,69 +4021,134 @@ do
         return true
     end
 
-    local function findActiveDepositEvidencePrompt(searchCenter, radius)
-        local bestInst = nil
-        local bestScore = -1
-        local bestDist = math.huge
-        local seen = {}
-
-        local function consider(inst)
-            if not inst or seen[inst] or not inst.Parent then return end
-            seen[inst] = true
-            local okDep, score = isStrictDepositEvidencePrompt(inst, true)
-            if not okDep then return end
-
-            local cf = Helpers.GetTargetCFrame(inst)
-            if not cf then return end
-            local dist = searchCenter and (cf.Position - searchCenter).Magnitude or 0
-            if radius and dist > radius then return end
-
-            if score > bestScore or (score == bestScore and dist < bestDist) then
-                bestScore = score
-                bestDist = dist
-                bestInst = inst
-            end
-        end
-
-        if BoatMemory.DepositPrompt and BoatMemory.DepositPrompt:IsDescendantOf(Workspace) then
-            consider(BoatMemory.DepositPrompt)
-        end
-
-        if BoatMemory.BoatModel and BoatMemory.BoatModel:IsDescendantOf(Workspace) then
-            for _, desc in ipairs(BoatMemory.BoatModel:GetDescendants()) do
-                if desc:IsA("ProximityPrompt") or desc:IsA("ClickDetector") then
-                    consider(desc)
-                end
-            end
-        end
-
-        if searchCenter then
-            for _, part in ipairs(Helpers.GetNearbyPartsSafe(searchCenter, radius or 28)) do
-                if part and part.Parent and not Helpers.IsPlayerCharacterDescendant(part) then
-                    Helpers.CollectPartInteractives(part, function(child)
-                        if child:IsA("ProximityPrompt") or child:IsA("ClickDetector") then
-                            consider(child)
-                        end
-                    end)
-                end
-            end
-        end
-
-        return bestInst
+    local function fmtVec(v)
+        if typeof(v) ~= "Vector3" then return "nil" end
+        return string.format("(%.1f,%.1f,%.1f)", v.X, v.Y, v.Z)
     end
 
-    local function waitForDepositEvidenceAtStern(timeoutSec, checkAliveFn)
-        local deadline = os.clock() + (timeoutSec or 0.75)
+    local function fmtNum(n)
+        if type(n) ~= "number" or n ~= n or n == math.huge then return "inf" end
+        return string.format("%.2f", n)
+    end
+
+    local function recordBoatDebug(trace)
+        if type(trace) ~= "table" then return end
+        trace.Timestamp = os.clock()
+        BoatMemory.LastDebugTrace = trace
+        if Config.BoatDebugLog ~= false then
+            local targetPos = (typeof(trace.TargetCF) == "CFrame") and trace.TargetCF.Position or trace.TargetPos
+            local line = string.format(
+                "[BoatDebug] Stage=%s | Label=%s | Target=%s | PromptDist=%s | MinSeatDist=%s | MaxDist=%s | Enabled=%s | Hold=%s | Method=%s | Count=%s->%s | Outcome=%s",
+                tostring(trace.Stage or "-"),
+                tostring(trace.Label or "-"),
+                fmtVec(targetPos),
+                fmtNum(trace.PromptDist),
+                fmtNum(trace.MinSeatDist),
+                fmtNum(trace.PromptMaxDist),
+                tostring(trace.PromptEnabled),
+                fmtNum(trace.HoldDuration),
+                tostring(trace.Method or "-"),
+                tostring(trace.StartCount ~= nil and trace.StartCount or "-"),
+                tostring(trace.FinalCount ~= nil and trace.FinalCount or "-"),
+                tostring(trace.Outcome or "-")
+            )
+            pcall(print, line)
+        end
+    end
+
+    function Core.Boat.GetLastDebugTrace()
+        return BoatMemory.LastDebugTrace
+    end
+
+    local function gatherPromptDebugMetrics(prompt, charPos, boatModel)
+        local pDist = nil
+        local pMax = nil
+        local pEnabled = nil
+        local pHold = nil
+        local minSeat = nil
+
+        if prompt and prompt.Parent then
+            local pPos = getPromptWorldPosition(prompt)
+            if pPos and charPos then
+                pDist = (charPos - pPos).Magnitude
+            end
+            if prompt:IsA("ProximityPrompt") then
+                pMax = tonumber(prompt.MaxActivationDistance)
+                pEnabled = prompt.Enabled
+                pHold = tonumber(prompt.HoldDuration)
+            elseif prompt:IsA("ClickDetector") then
+                pMax = tonumber(prompt.MaxActivationDistance)
+                pEnabled = (pMax or 0) > 0
+                pHold = 0
+            end
+        end
+
+        if charPos then
+            local seats = collectBoatSeats(boatModel, charPos)
+            minSeat = select(1, getMinSeatDistance(charPos, seats))
+        end
+
+        return pDist, minSeat, pMax, pEnabled, pHold
+    end
+
+    local function waitForDepositEvidenceAtStern(maxWait, checkAliveFn)
+        local deadline = os.clock() + (tonumber(maxWait) or 2.0)
+        local approachedInactivePrompt = nil
+
         while os.clock() < deadline do
             if checkAliveFn and not checkAliveFn() then return nil end
             local _, rp = Helpers.GetCharacterParts()
             if not rp then return nil end
-            local found = findActiveDepositEvidencePrompt(rp.Position, 26)
-            if found then return found end
-            task.wait(0.06)
+
+            local activeFound = findDepositEvidencePrompt(rp.Position, 30, true)
+            if activeFound then
+                return activeFound
+            end
+
+            local inactiveFound = findDepositEvidencePrompt(rp.Position, 35, false)
+            if inactiveFound and inactiveFound ~= approachedInactivePrompt then
+                approachedInactivePrompt = inactiveFound
+                local boatModel = BoatMemory.BoatModel or findBoatModelFromPart(resolvePromptAnchorPart(inactiveFound) or inactiveFound.Parent, false)
+                local seats = collectBoatSeats(boatModel, rp.Position)
+                local rearDir = getBoatRearDirection(boatModel, BoatMemory.RefPart)
+                local standCF = computeSafeStandingCFrameForPrompt(inactiveFound, boatModel, seats, rearDir)
+
+                if standCF and (rp.Position - standCF.Position).Magnitude > 1.5 then
+                    Helpers.MoveToCFrame(standCF, Vector3.zero, checkAliveFn, {
+                        PrecisionSnap = true,
+                        KeepTargetRotation = true,
+                        SkipCloseThreshold = 0.8,
+                        SnapThreshold = 0.9,
+                        ArrivalTolerance = 2.0,
+                    })
+                    local _, rpAfter, humAfter = Helpers.GetCharacterParts()
+                    if rpAfter then
+                        Helpers.UnseatCharacter(humAfter, rpAfter)
+                    end
+                end
+
+                local enableDeadline = os.clock() + 1.5
+                while os.clock() < enableDeadline do
+                    if checkAliveFn and not checkAliveFn() then return nil end
+                    if isStrictDepositEvidencePrompt(inactiveFound, true) then
+                        return inactiveFound
+                    end
+                    local _, rpPoll = Helpers.GetCharacterParts()
+                    if rpPoll then
+                        local otherActive = findDepositEvidencePrompt(rpPoll.Position, 30, true)
+                        if otherActive then
+                            return otherActive
+                        end
+                    end
+                    task.wait(0.08)
+                end
+            end
+
+            task.wait(0.08)
         end
-        local _, rp = Helpers.GetCharacterParts()
-        return rp and findActiveDepositEvidencePrompt(rp.Position, 26) or nil
+
+        local _, rpFinal = Helpers.GetCharacterParts()
+        return rpFinal and findDepositEvidencePrompt(rpFinal.Position, 30, true) or nil
     end
 
     function Core.Boat.GoToBoat(checkAliveFn, fromDeposit)
@@ -3730,6 +4201,12 @@ do
             end
             if not valid or not info or not info.CFrame then
                 Helpers.SafeUIStatus("Boat bulunamadı! Tekneye binin veya 'Tekne Kaydet'e basın.")
+                recordBoatDebug({
+                    Stage = "GoToBoat",
+                    Label = "None",
+                    Method = "VerifyBoat",
+                    Outcome = "BoatNotFound",
+                })
                 return false, nil
             end
 
@@ -3739,40 +4216,138 @@ do
                 return false, nil
             end
 
+            local targetCF = info.CFrame
+            local targetLabel = info.TargetLabel or (info.HasInteract and "CanlıPrompt" or (info.HasSpawn and "SpawnPoint" or "KıçGüverte"))
+
+            -- Aşama 1: Kıç Yaklaşım
             Helpers.UnseatCharacter(humanoid, rootPart)
             if not effectiveAliveFn() then return false, nil end
-            Helpers.RequestStreamAt(info.CFrame.Position)
-            Helpers.SafeUIStatus(info.HasSpawn and "Tekne Spawn (Deposit) noktasına gidiliyor..." or "Tekne kıç güvertesine gidiliyor...")
+            Helpers.RequestStreamAt(targetCF.Position)
+            Helpers.SafeUIStatus(info.HasInteract and "Tekne 'Deposit Evidence' noktasına gidiliyor..." or "Tekne kıç güvertesine gidiliyor...")
 
-            local arrived = Helpers.MoveToCFrame(info.CFrame, Vector3.zero, effectiveAliveFn)
+            local arrived = Helpers.MoveToCFrame(targetCF, Vector3.zero, effectiveAliveFn, {
+                PrecisionSnap = true,
+                KeepTargetRotation = true,
+                ArrivalTolerance = 4.0,
+            })
             if not arrived or not effectiveAliveFn() then
+                local _, rpFail = Helpers.GetCharacterParts()
+                local pDistF, minSeatF, pMaxF, pEnF, pHoldF = gatherPromptDebugMetrics(BoatMemory.DepositPrompt, rpFail and rpFail.Position or nil, BoatMemory.BoatModel)
+                recordBoatDebug({
+                    Stage = "GoToBoat:Stage1",
+                    Label = targetLabel,
+                    TargetCF = targetCF,
+                    PromptDist = pDistF,
+                    MinSeatDist = minSeatF,
+                    PromptMaxDist = pMaxF,
+                    PromptEnabled = pEnF,
+                    HoldDuration = pHoldF,
+                    Method = "MoveToCFrame",
+                    Outcome = "Stage1Failed",
+                })
                 return false, nil
             end
 
-            local liveAfter = Core.Boat.GetLiveDepositCFrame(false)
-            local _, rpAfter = Helpers.GetCharacterParts()
-            if liveAfter and rpAfter and (rpAfter.Position - liveAfter.Position).Magnitude > 3.5 then
-                if effectiveAliveFn() then
-                    arrived = Helpers.MoveToCFrame(liveAfter, Vector3.zero, effectiveAliveFn)
+            -- Aşama 2: Stream & Prompt Re-Align
+            local _, rpStage2, humStage2 = Helpers.GetCharacterParts()
+            if not rpStage2 then return false, nil end
+            Helpers.UnseatCharacter(humStage2, rpStage2)
+
+            local livePrompt = findDepositEvidencePrompt(rpStage2.Position, 35, false)
+            if not livePrompt then
+                Helpers.RequestStreamAtSync(targetCF.Position, 1.0)
+                task.wait(0.20)
+                if not effectiveAliveFn() then return false, nil end
+                _, rpStage2 = Helpers.GetCharacterParts()
+                if not rpStage2 then return false, nil end
+                livePrompt = findDepositEvidencePrompt(rpStage2.Position, 35, false)
+            end
+
+            if not livePrompt then
+                local liveAfter = Core.Boat.GetLiveDepositCFrame(false)
+                if liveAfter and (rpStage2.Position - liveAfter.Position).Magnitude > 3.5 then
+                    Helpers.MoveToCFrame(liveAfter, Vector3.zero, effectiveAliveFn, {
+                        PrecisionSnap = true,
+                        KeepTargetRotation = true,
+                        ArrivalTolerance = 3.5,
+                    })
+                    _, rpStage2 = Helpers.GetCharacterParts()
+                    if rpStage2 then
+                        livePrompt = findDepositEvidencePrompt(rpStage2.Position, 35, false)
+                    end
+                    targetCF = liveAfter
+                end
+            end
+
+            if livePrompt and rpStage2 and effectiveAliveFn() then
+                local seatSafeRadius = tonumber(Config.BoatSeatSafeRadius) or 4.2
+                local boatModel = BoatMemory.BoatModel or findBoatModelFromPart(resolvePromptAnchorPart(livePrompt) or livePrompt.Parent, false)
+                local seats = collectBoatSeats(boatModel, rpStage2.Position)
+                local rearDir = getBoatRearDirection(boatModel, BoatMemory.RefPart)
+                local promptStandCF, promptMeta = computeSafeStandingCFrameForPrompt(livePrompt, boatModel, seats, rearDir)
+
+                BoatMemory.DepositPrompt = livePrompt
+                BoatMemory.DepositPromptPos = (promptMeta and promptMeta.PromptPos) or getPromptWorldPosition(livePrompt)
+                if promptStandCF and BoatMemory.RefPart and BoatMemory.RefPart:IsDescendantOf(Workspace)
+                    and promptMeta and promptMeta.MinSeatDist >= seatSafeRadius then
+                    BoatMemory.DepositPromptRelativeOffset = BoatMemory.RefPart.CFrame:ToObjectSpace(promptStandCF)
+                end
+
+                if promptStandCF and promptMeta then
+                    local distToStand = (rpStage2.Position - promptStandCF.Position).Magnitude
+                    local curPromptDist = (rpStage2.Position - promptMeta.PromptPos).Magnitude
+                    if distToStand > 1.8 or curPromptDist > promptMeta.MaxAllowedDist then
+                        Helpers.SafeUIStatus("Tekne 'Deposit Evidence' hizalanıyor...")
+                        Helpers.MoveToCFrame(promptStandCF, Vector3.zero, effectiveAliveFn, {
+                            PrecisionSnap = true,
+                            KeepTargetRotation = true,
+                            SkipCloseThreshold = 0.8,
+                            SnapThreshold = 0.9,
+                            ArrivalTolerance = 2.0,
+                        })
+                        targetCF = promptStandCF
+                        targetLabel = "PromptReAlign"
+                    end
                 end
             end
 
             if not effectiveAliveFn() then return false, nil end
 
-            local _, rpFinal = Helpers.GetCharacterParts()
-            if rpFinal and BoatMemory.BoatModel and BoatMemory.BoatModel:IsDescendantOf(Workspace) then
-                local bcf = Helpers.GetTargetCFrame(BoatMemory.BoatModel)
-                if bcf then
-                    pcall(function()
-                        rpFinal.CFrame = Helpers.GetSafeLookCFrame(rpFinal.Position, bcf.Position)
-                        rpFinal.AssemblyLinearVelocity = Vector3.zero
-                    end)
-                end
+            local _, rpFinal, humFinal = Helpers.GetCharacterParts()
+            if not rpFinal then return false, nil end
+            Helpers.UnseatCharacter(humFinal, rpFinal)
+            if not rpFinal.Parent then return false, nil end
+            local lookTargetPos = (livePrompt and getPromptWorldPosition(livePrompt))
+                or (BoatMemory.BoatModel and BoatMemory.BoatModel:IsDescendantOf(Workspace) and (Helpers.GetTargetCFrame(BoatMemory.BoatModel) and Helpers.GetTargetCFrame(BoatMemory.BoatModel).Position))
+            if lookTargetPos then
+                pcall(function()
+                    rpFinal.CFrame = Helpers.GetSafeLookCFrame(rpFinal.Position, lookTargetPos)
+                    rpFinal.AssemblyLinearVelocity = Vector3.zero
+                end)
             end
 
             if not effectiveAliveFn() then return false, nil end
+
+            local pDist, minSeat, pMax, pEn, pHold = gatherPromptDebugMetrics(
+                livePrompt or BoatMemory.DepositPrompt,
+                rpFinal and rpFinal.Position or nil,
+                BoatMemory.BoatModel
+            )
+            recordBoatDebug({
+                Stage = "GoToBoat",
+                Label = targetLabel,
+                TargetCF = targetCF,
+                PromptDist = pDist,
+                MinSeatDist = minSeat,
+                PromptMaxDist = pMax,
+                PromptEnabled = pEn,
+                HoldDuration = pHold,
+                Method = livePrompt and "TwoStage+PromptAlign" or "TwoStage",
+                Outcome = "Arrived",
+            })
+
             Core.Boat.VerifyBoat(false)
-            return arrived, Core.Boat.GetLiveDepositCFrame(false) or info.CFrame
+            return arrived, targetCF or Core.Boat.GetLiveDepositCFrame(false) or info.CFrame
         end)
 
         if acquiredGoLock and goToBoatOwnerThread == myThread then
@@ -3787,65 +4362,174 @@ do
         return resArrived == true, resCF
     end
 
-    local function triggerDepositEvidencePrompt(inst, checkAliveFn)
+    local function triggerDepositEvidencePrompt(inst, checkAliveFn, startCount)
         if not isStrictDepositEvidencePrompt(inst, true) then
-            return false
+            return false, "PromptInvalid"
         end
 
+        local startNum = tonumber(startCount) or 0
         local _, rootPart, humanoid = Helpers.GetCharacterParts()
-        if not rootPart then return false end
+        if not rootPart then return false, "NoCharacter" end
         Helpers.UnseatCharacter(humanoid, rootPart)
-        if checkAliveFn and not checkAliveFn() then return false end
+        if checkAliveFn and not checkAliveFn() then return false, "Aborted" end
 
-        local cf = Helpers.GetTargetCFrame(inst)
-        if cf and (rootPart.Position - cf.Position).Magnitude > 10 then
-            Helpers.MoveToCFrame(cf, Vector3.new(0, 1.0, 0), checkAliveFn)
-            local _, rpNow, humNow = Helpers.GetCharacterParts()
-            if not rpNow then return false end
-            Helpers.UnseatCharacter(humNow, rpNow)
-            task.wait(0.14)
-        elseif cf then
+        local rawOrigMaxDist = nil
+        local origMaxDist = 8
+        local origLOS = nil
+        local hold = 0
+        if inst:IsA("ProximityPrompt") then
             pcall(function()
-                rootPart.CFrame = Helpers.GetSafeLookCFrame(rootPart.Position, cf.Position)
+                origLOS = inst.RequiresLineOfSight
+                rawOrigMaxDist = inst.MaxActivationDistance
+                origMaxDist = math.max(tonumber(rawOrigMaxDist) or 8, 4)
+                hold = math.max(tonumber(inst.HoldDuration) or 0, 0)
+            end)
+        elseif inst:IsA("ClickDetector") then
+            pcall(function()
+                rawOrigMaxDist = inst.MaxActivationDistance
+                origMaxDist = math.max(tonumber(rawOrigMaxDist) or 8, 4)
             end)
         end
 
-        if checkAliveFn and not checkAliveFn() then return false end
-        if not isStrictDepositEvidencePrompt(inst, true) then return false end
+        local promptPos = getPromptWorldPosition(inst)
+        if not promptPos then return false, "NoPromptPos" end
+
+        local margin = tonumber(Config.BoatPromptApproachMargin) or 1.5
+        local safeRange = math.clamp(origMaxDist - margin, 2.2, math.min(origMaxDist * 0.85, 7.5))
+        local promptDist = (rootPart.Position - promptPos).Magnitude
+
+        if promptDist > safeRange then
+            local boatModel = BoatMemory.BoatModel or findBoatModelFromPart(resolvePromptAnchorPart(inst) or inst.Parent, false)
+            local seats = collectBoatSeats(boatModel, promptPos)
+            local rearDir = getBoatRearDirection(boatModel, BoatMemory.RefPart)
+            local standCF = computeSafeStandingCFrameForPrompt(inst, boatModel, seats, rearDir)
+            if standCF then
+                Helpers.MoveToCFrame(standCF, Vector3.zero, checkAliveFn, {
+                    PrecisionSnap = true,
+                    KeepTargetRotation = true,
+                    SkipCloseThreshold = 0.8,
+                    SnapThreshold = 0.9,
+                    ArrivalTolerance = 2.0,
+                })
+            end
+
+            _, rootPart, humanoid = Helpers.GetCharacterParts()
+            if not rootPart then return false, "NoCharacterAfterApproach" end
+            Helpers.UnseatCharacter(humanoid, rootPart)
+            if checkAliveFn and not checkAliveFn() then return false, "Aborted" end
+
+            promptPos = getPromptWorldPosition(inst) or promptPos
+            promptDist = (rootPart.Position - promptPos).Magnitude
+
+            if promptDist > (origMaxDist + 0.5) then
+                local pDistLog, minSeatLog, pMaxLog, pEnLog, pHoldLog = gatherPromptDebugMetrics(inst, rootPart.Position, boatModel)
+                recordBoatDebug({
+                    Stage = "TriggerPrompt",
+                    Label = "ApproachCheck",
+                    TargetPos = promptPos,
+                    PromptDist = pDistLog or promptDist,
+                    MinSeatDist = minSeatLog,
+                    PromptMaxDist = pMaxLog or origMaxDist,
+                    PromptEnabled = pEnLog,
+                    HoldDuration = pHoldLog or hold,
+                    Method = "None",
+                    StartCount = startNum,
+                    Outcome = "OutOfRange",
+                })
+                return false, "OutOfRange"
+            end
+        end
+
+        pcall(function()
+            rootPart.CFrame = Helpers.GetSafeLookCFrame(rootPart.Position, promptPos)
+            rootPart.AssemblyLinearVelocity = Vector3.zero
+        end)
+
+        if checkAliveFn and not checkAliveFn() then return false, "Aborted" end
+        if not isStrictDepositEvidencePrompt(inst, true) then return false, "PromptDisabled" end
 
         local lp = getLocalPlayer()
+        local counterDropped = false
+        local function checkCounterDropped()
+            if startNum <= 0 then return false end
+            local cNow = tonumber(select(1, Core.EvidenceCounter.Sync())) or startNum
+            if cNow < startNum then
+                counterDropped = true
+                return true
+            end
+            return false
+        end
+
         if inst:IsA("ProximityPrompt") then
-            local origLOS, origDist
             pcall(function()
-                origLOS = inst.RequiresLineOfSight
-                origDist = inst.MaxActivationDistance
-                Helpers.TrackPromptRestore(inst, origLOS, origDist)
+                Helpers.TrackPromptRestore(inst, origLOS, rawOrigMaxDist)
                 inst.RequiresLineOfSight = false
-                inst.MaxActivationDistance = math.max(tonumber(origDist) or 10, 20)
+                inst.MaxActivationDistance = math.max(origMaxDist, promptDist + 1.5)
             end)
 
             local fired = false
             local triedTrigger = false
-            local c1
+            local methodUsed = "None"
+            local c1 = nil
             pcall(function()
                 c1 = Helpers.TrackTempConn(inst.Triggered:Connect(function(plr)
                     if not lp or plr == lp then fired = true end
                 end))
             end)
 
+            -- Yöntem 1: fireproximityprompt (erken çıkışlı bekleme)
             if typeof(fireproximityprompt) == "function" then
+                methodUsed = "fireproximityprompt"
                 triedTrigger = true
                 pcall(fireproximityprompt, inst)
-                task.wait(0.28)
+                local waitLimit = math.clamp(hold + 0.45, 0.35, 2.2)
+                local waitDeadline = os.clock() + waitLimit
+                while os.clock() < waitDeadline do
+                    if fired or (not inst.Parent) or (not inst.Enabled) or checkCounterDropped() then
+                        break
+                    end
+                    if checkAliveFn and not checkAliveFn() then
+                        break
+                    end
+                    task.wait(0.05)
+                end
             end
 
-            if not fired and inst.Parent and inst.Enabled and ((not checkAliveFn) or checkAliveFn()) then
-                local hold = tonumber(inst.HoldDuration) or 0
+            local promptConsumed = triedTrigger and ((not inst.Parent) or (not inst.Enabled))
+
+            -- Yöntem 2: InputHoldBegin / InputHoldEnd (yalnızca Yöntem 1 doğrulanmadıysa)
+            if not (fired or promptConsumed or counterDropped)
+                and inst.Parent and inst.Enabled
+                and ((not checkAliveFn) or checkAliveFn()) then
+                methodUsed = (methodUsed == "None") and "InputHold" or (methodUsed .. "+InputHold")
                 triedTrigger = true
                 pcall(function() inst:InputHoldBegin() end)
-                task.wait(math.max(hold + 0.22, 0.25))
+                local holdWait = math.max(hold + 0.25, 0.30)
+                local holdDeadline = os.clock() + holdWait
+                while os.clock() < holdDeadline do
+                    if fired or (not inst.Parent) or (not inst.Enabled) or checkCounterDropped() then
+                        break
+                    end
+                    if checkAliveFn and not checkAliveFn() then
+                        break
+                    end
+                    task.wait(0.05)
+                end
                 pcall(function() inst:InputHoldEnd() end)
-                task.wait(0.22)
+
+                if not (fired or counterDropped) and inst.Parent and inst.Enabled then
+                    local settleDeadline = os.clock() + 0.20
+                    while os.clock() < settleDeadline do
+                        if fired or (not inst.Parent) or (not inst.Enabled) or checkCounterDropped() then
+                            break
+                        end
+                        if checkAliveFn and not checkAliveFn() then
+                            break
+                        end
+                        task.wait(0.05)
+                    end
+                end
+                promptConsumed = triedTrigger and ((not inst.Parent) or (not inst.Enabled))
             end
 
             if c1 then
@@ -3853,18 +4537,27 @@ do
                 c1 = nil
             end
             Helpers.RestoreTrackedPrompt(inst)
-            local promptConsumed = triedTrigger and ((not inst.Parent) or (not inst.Enabled))
-            return fired or promptConsumed
+            return (fired or promptConsumed or counterDropped), methodUsed
         elseif inst:IsA("ClickDetector") then
             if typeof(fireclickdetector) == "function" then
                 local okClick = pcall(fireclickdetector, inst)
                 if okClick then
-                    task.wait(0.25)
-                    return true
+                    local clickDeadline = os.clock() + 0.35
+                    while os.clock() < clickDeadline do
+                        if (not inst.Parent) or inst.MaxActivationDistance <= 0 or checkCounterDropped() then
+                            break
+                        end
+                        if checkAliveFn and not checkAliveFn() then
+                            break
+                        end
+                        task.wait(0.05)
+                    end
+                    local consumed = (not inst.Parent) or inst.MaxActivationDistance <= 0
+                    return (counterDropped or consumed or startNum <= 0), "fireclickdetector"
                 end
             end
         end
-        return false
+        return false, "Unsupported"
     end
 
     function Core.Boat.DepositAtBoat(fromAutoLoop)
@@ -3896,8 +4589,22 @@ do
             end
 
             local startCount = tonumber(select(1, Core.EvidenceCounter.Sync())) or tonumber(State.CurrentCollected) or 0
-            local arrived = Core.Boat.GoToBoat(checkAlive, true)
-            if not arrived then return false, "Tekneye ulaşılamadı" end
+            local arrived, goCF = Core.Boat.GoToBoat(checkAlive, true)
+            if not arrived then
+                recordBoatDebug({
+                    Stage = "DepositAtBoat",
+                    Label = "GoToBoat",
+                    Method = "GoToBoat",
+                    StartCount = startCount,
+                    FinalCount = tonumber(select(1, Core.EvidenceCounter.Sync())) or startCount,
+                    Outcome = "Fail:GoToBoat",
+                })
+                return false, "Tekneye ulaşılamadı"
+            end
+
+            local depositPhaseStart = os.clock()
+            local maxTotalSeconds = 12.0
+            local seatSafeRadius = tonumber(Config.BoatSeatSafeRadius) or 4.2
 
             local _, rootPart, humanoid = Helpers.GetCharacterParts()
             if not rootPart then return false, "Karakter hazır değil" end
@@ -3923,6 +4630,15 @@ do
                         table.clear(State.CountedEvidenceObjects)
                         State.VerifiedCollected = 0
                     end
+                    recordBoatDebug({
+                        Stage = "DepositAtBoat",
+                        Label = "TouchTeslim",
+                        TargetCF = goCF,
+                        Method = "firetouchinterest",
+                        StartCount = startCount,
+                        FinalCount = curCount,
+                        Outcome = "Success:Touch",
+                    })
                     Helpers.SafeUIStatus("Kanıtlar tekneye temas (Touch) ile teslim edildi!")
                     return true
                 end
@@ -3934,13 +4650,15 @@ do
             end
             if not checkAlive() then return false, "İşlem durduruldu" end
 
-            Helpers.SafeUIStatus("Tekne Spawn noktasında 'Deposit Evidence' bekleniyor...")
-            local depositPrompt = waitForDepositEvidenceAtStern(0.75, checkAlive)
+            Helpers.SafeUIStatus("Tekne kıçında 'Deposit Evidence' bekleniyor...")
+            local depositPrompt = waitForDepositEvidenceAtStern(2.0, checkAlive)
 
             if not depositPrompt then
                 local candidates = getBoatDepositTargetCandidates(BoatMemory.BoatModel, BoatMemory.RefPart or BoatMemory.DepositPart, nil, false)
                 for idx = 1, #candidates do
-                    if not checkAlive() then return false, "İşlem durduruldu" end
+                    if not checkAlive() or (os.clock() - depositPhaseStart) >= maxTotalSeconds then
+                        break
+                    end
                     local item = candidates[idx]
                     local _, rpCur, humCur = Helpers.GetCharacterParts()
                     if not rpCur then return false, "Karakter hazır değil" end
@@ -3948,7 +4666,11 @@ do
 
                     if (rpCur.Position - item.CF.Position).Magnitude > 1.8 then
                         Helpers.SafeUIStatus(string.format("Deposit noktasına hizalanıyor: %s (%d/%d)", item.Label, idx, #candidates))
-                        Helpers.MoveToCFrame(item.CF, Vector3.zero, checkAlive)
+                        Helpers.MoveToCFrame(item.CF, Vector3.zero, checkAlive, {
+                            PrecisionSnap = true,
+                            KeepTargetRotation = true,
+                            ArrivalTolerance = 3.0,
+                        })
                     end
 
                     local _, rpAfterMove = Helpers.GetCharacterParts()
@@ -3957,7 +4679,7 @@ do
                     end
                     if not checkAlive() then return false, "İşlem durduruldu" end
 
-                    depositPrompt = waitForDepositEvidenceAtStern(0.70, checkAlive)
+                    depositPrompt = waitForDepositEvidenceAtStern(1.1, checkAlive)
                     if depositPrompt then
                         break
                     end
@@ -3965,56 +4687,176 @@ do
             end
 
             if not depositPrompt then
+                local _, rpMiss = Helpers.GetCharacterParts()
+                local pDistM, minSeatM, pMaxM, pEnM, pHoldM = gatherPromptDebugMetrics(BoatMemory.DepositPrompt, rpMiss and rpMiss.Position or nil, BoatMemory.BoatModel)
+                recordBoatDebug({
+                    Stage = "DepositAtBoat",
+                    Label = "NotFound",
+                    TargetCF = goCF,
+                    PromptDist = pDistM,
+                    MinSeatDist = minSeatM,
+                    PromptMaxDist = pMaxM,
+                    PromptEnabled = pEnM,
+                    HoldDuration = pHoldM,
+                    Method = "WaitStern",
+                    StartCount = startCount,
+                    FinalCount = tonumber(select(1, Core.EvidenceCounter.Sync())) or startCount,
+                    Outcome = "Fail:PromptNotFound",
+                })
                 Helpers.SafeUIStatus("'Deposit Evidence' çıkmadı! O noktadayken 'Tekne Kaydet'e basın.")
                 return false, "Deposit Evidence bulunamadı"
             end
 
             BoatMemory.DepositPrompt = depositPrompt
+            local foundPromptPos = getPromptWorldPosition(depositPrompt)
+            if foundPromptPos then
+                BoatMemory.DepositPromptPos = foundPromptPos
+            end
+
             local _, rpFound = Helpers.GetCharacterParts()
-            if rpFound and BoatMemory.RefPart and BoatMemory.RefPart:IsDescendantOf(Workspace) then
-                BoatMemory.LearnedSternOffset = BoatMemory.RefPart.CFrame:ToObjectSpace(rpFound.CFrame)
+            if rpFound and foundPromptPos and BoatMemory.RefPart and BoatMemory.RefPart:IsDescendantOf(Workspace) then
+                local origPromptMax = 8
+                if depositPrompt:IsA("ProximityPrompt") or depositPrompt:IsA("ClickDetector") then
+                    origPromptMax = math.max(tonumber(depositPrompt.MaxActivationDistance) or 8, 4)
+                end
+                local seatsAtFound = collectBoatSeats(BoatMemory.BoatModel, rpFound.Position)
+                local minSeatAtFound = select(1, getMinSeatDistance(rpFound.Position, seatsAtFound))
+                if (rpFound.Position - foundPromptPos).Magnitude <= origPromptMax and minSeatAtFound >= seatSafeRadius then
+                    local relOff = BoatMemory.RefPart.CFrame:ToObjectSpace(rpFound.CFrame)
+                    BoatMemory.LearnedSternOffset = relOff
+                    BoatMemory.DepositPromptRelativeOffset = relOff
+                end
             end
 
             local anyTriggered = false
-            for _ = 1, 3 do
-                if not checkAlive() then break end
+            local lastMethod = "None"
+            local maxRetries = 3
+
+            for _ = 1, maxRetries do
+                if not checkAlive() or (os.clock() - depositPhaseStart) >= maxTotalSeconds then
+                    break
+                end
                 if not isStrictDepositEvidencePrompt(depositPrompt, true) then
-                    depositPrompt = waitForDepositEvidenceAtStern(0.45, checkAlive)
+                    depositPrompt = waitForDepositEvidenceAtStern(0.8, checkAlive)
                     if not depositPrompt then break end
                 end
 
                 Helpers.SafeUIStatus("Tekneye 'Deposit Evidence' teslim ediliyor...")
-                if triggerDepositEvidencePrompt(depositPrompt, checkAlive) then
+                local trigOk, usedMethod = triggerDepositEvidencePrompt(depositPrompt, checkAlive, startCount)
+                if usedMethod then
+                    lastMethod = usedMethod
+                end
+                if trigOk then
                     anyTriggered = true
                 end
 
-                task.wait(0.28)
-                local curCount = tonumber(select(1, Core.EvidenceCounter.Sync())) or 0
-                if startCount > 0 and (curCount < startCount or curCount == 0) then
+                -- Replikasyon bekleme penceresi (0.65s, 0.05s poll)
+                local repDeadline = os.clock() + 0.65
+                local dropped = false
+                while os.clock() < repDeadline do
+                    if not checkAlive() then break end
+                    local curCount = tonumber(select(1, Core.EvidenceCounter.Sync())) or 0
+                    if startCount > 0 and curCount < startCount then
+                        dropped = true
+                        break
+                    end
+                    task.wait(0.05)
+                end
+                if dropped then
                     break
                 end
             end
 
             local finalCount = tonumber(select(1, Core.EvidenceCounter.Sync())) or 0
             local hasHudCounter = (select(1, Core.EvidenceCounter.GetGuiCount()) ~= nil)
+            local _, rpEnd = Helpers.GetCharacterParts()
+            local pDistE, minSeatE, pMaxE, pEnE, pHoldE = gatherPromptDebugMetrics(depositPrompt, rpEnd and rpEnd.Position or nil, BoatMemory.BoatModel)
 
+            -- K-01 Sayaç Doğrulama Kısıtı: HUD aktif + startCount > 0 iken tek kesin başarı finalCount < startCount
             if startCount > 0 and finalCount < startCount then
                 if finalCount == 0 then
                     table.clear(State.CountedEvidenceObjects)
                     State.VerifiedCollected = 0
                 end
+                if rpEnd and BoatMemory.RefPart and BoatMemory.RefPart:IsDescendantOf(Workspace) then
+                    local livePPos = depositPrompt and getPromptWorldPosition(depositPrompt) or BoatMemory.DepositPromptPos
+                    local origPMax = (depositPrompt and (depositPrompt:IsA("ProximityPrompt") or depositPrompt:IsA("ClickDetector")))
+                        and math.max(tonumber(depositPrompt.MaxActivationDistance) or 8, 4)
+                        or 8
+                    if livePPos and (rpEnd.Position - livePPos).Magnitude <= origPMax and (minSeatE or math.huge) >= seatSafeRadius then
+                        local learnedRel = BoatMemory.RefPart.CFrame:ToObjectSpace(rpEnd.CFrame)
+                        BoatMemory.LearnedSternOffset = learnedRel
+                        BoatMemory.DepositPromptRelativeOffset = learnedRel
+                    end
+                end
+                recordBoatDebug({
+                    Stage = "DepositAtBoat",
+                    Label = "DepositEvidence",
+                    TargetCF = goCF,
+                    PromptDist = pDistE,
+                    MinSeatDist = minSeatE,
+                    PromptMaxDist = pMaxE,
+                    PromptEnabled = pEnE,
+                    HoldDuration = pHoldE,
+                    Method = lastMethod,
+                    StartCount = startCount,
+                    FinalCount = finalCount,
+                    Outcome = "Success:CounterDropped",
+                })
                 Helpers.SafeUIStatus("Kanıtlar tekneye 'Deposit Evidence' ile teslim edildi!")
                 return true, "Teslim edildi"
             elseif hasHudCounter and startCount > 0 then
+                recordBoatDebug({
+                    Stage = "DepositAtBoat",
+                    Label = "DepositEvidence",
+                    TargetCF = goCF,
+                    PromptDist = pDistE,
+                    MinSeatDist = minSeatE,
+                    PromptMaxDist = pMaxE,
+                    PromptEnabled = pEnE,
+                    HoldDuration = pHoldE,
+                    Method = lastMethod,
+                    StartCount = startCount,
+                    FinalCount = finalCount,
+                    Outcome = "Fail:CounterNotDropped",
+                })
                 Helpers.SafeUIStatus("Tekne teslimatı doğrulanamadı (sayaç düşmedi).")
                 return false, "Sayaç düşmedi"
             elseif anyTriggered then
                 if not hasHudCounter then
                     Core.EvidenceCounter.Reset()
                 end
+                recordBoatDebug({
+                    Stage = "DepositAtBoat",
+                    Label = "DepositEvidence",
+                    TargetCF = goCF,
+                    PromptDist = pDistE,
+                    MinSeatDist = minSeatE,
+                    PromptMaxDist = pMaxE,
+                    PromptEnabled = pEnE,
+                    HoldDuration = pHoldE,
+                    Method = lastMethod,
+                    StartCount = startCount,
+                    FinalCount = finalCount,
+                    Outcome = "Success:TriggeredNoHud",
+                })
                 Helpers.SafeUIStatus("'Deposit Evidence' tetiklendi.")
                 return true, "Tetiklendi"
             else
+                recordBoatDebug({
+                    Stage = "DepositAtBoat",
+                    Label = "DepositEvidence",
+                    TargetCF = goCF,
+                    PromptDist = pDistE,
+                    MinSeatDist = minSeatE,
+                    PromptMaxDist = pMaxE,
+                    PromptEnabled = pEnE,
+                    HoldDuration = pHoldE,
+                    Method = lastMethod,
+                    StartCount = startCount,
+                    FinalCount = finalCount,
+                    Outcome = "Fail:NotTriggered",
+                })
                 Helpers.SafeUIStatus("'Deposit Evidence' tetiklenemedi.")
                 return false, "Tetiklenemedi"
             end
